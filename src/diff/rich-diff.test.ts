@@ -1,0 +1,107 @@
+import { assert, test } from 'orca/testing'
+import { richDiff } from './rich-diff.ts'
+import { diffHtml } from './html-diff.ts'
+import { lineDiff } from './line-diff.ts'
+import { sanitizeHtml } from '../render/sanitize.ts'
+
+const changedHtml = (oldText: string, newText: string) =>
+  richDiff(oldText, newText)
+    .filter((s) => s.status === 'changed')
+    .map((s) => s.html)
+    .join('\n')
+
+const CARD = (description: string, allowed = '`true`<br>`false`') =>
+  [
+    '<!--ActivateEvent  -->',
+    '|Tag:&nbsp;&nbsp;&nbsp;|ActivateEvent|',
+    '|:----|:----|',
+    '|Tag Format:|`[ActivateEvent:Value]`|',
+    `|Description:|${description}|`,
+    `|Allowed Values:|${allowed}|`,
+    '|Multiple Tag Allowed:|No|',
+    ''
+  ].join('\n')
+
+test('unchanged file has no changed segments', () => {
+  const text = '# Title\n\nSome text.\n\n' + CARD('Runs actions.')
+  assert.equal(richDiff(text, text).every((s) => s.status === 'same'), true)
+})
+
+test('a changed table cell is marked inside an intact table', () => {
+  const html = changedHtml(CARD('This tag runs nothing.'), CARD('This tag runs the actions right away.'))
+  assert.match(html, /^<div class="mdd-block mdd-table-block"><table><thead><tr>/)
+  assert.match(html, /<tr class="mdd-row-changed"><td style="text-align:left">Description:<\/td><td style="text-align:left">This tag runs /)
+  assert.match(html, /<del class="mdd-del">nothing<\/del><ins class="mdd-ins">the actions right away<\/ins>\./)
+  // Other rows are unchanged and plain.
+  assert.match(html, /<tr><td style="text-align:left">Multiple Tag Allowed:<\/td><td style="text-align:left">No<\/td><\/tr>/)
+  assert.equal((html.match(/<table>/g) ?? []).length, 1)
+})
+
+test('a <br> cell change keeps the line breaks and marks the new value', () => {
+  const html = changedHtml(CARD('x'), CARD('x', '`true`<br>`false`<br>`auto`'))
+  assert.match(html, /<code>true<\/code><br><code>false<\/code><ins class="mdd-ins"><br><code>auto<\/code><\/ins>/)
+})
+
+test('an added table row is green and a removed row red', () => {
+  const before = '|A|B|\n|-|-|\n|one|1|\n|two|2|\n'
+  const after = '|A|B|\n|-|-|\n|one|1|\n|three|3|\n|two|2|\n'
+  assert.match(changedHtml(before, after), /<tr class="mdd-row-added"><td>three<\/td><td>3<\/td><\/tr>/)
+  assert.match(changedHtml(after, before), /<tr class="mdd-row-removed"><td>three<\/td><td>3<\/td><\/tr>/)
+})
+
+test('a new card between cards shows as added blocks, with its hidden comment', () => {
+  const before = CARD('First.') + '\n' + CARD('Last.').replace(/ActivateEvent/g, 'Zeta')
+  const after = CARD('First.') + '\n' + CARD('Middle.').replace(/ActivateEvent/g, 'Tags') + '\n' + CARD('Last.').replace(/ActivateEvent/g, 'Zeta')
+  const segments = richDiff(before, after).filter((s) => s.status === 'changed')
+  assert.equal(segments.length, 2)
+  assert.match(segments[0].html, /mdd-comment mdd-added">hidden comment: Tags</)
+  assert.match(segments[1].html, /^<div class="mdd-block mdd-added"><table>/)
+})
+
+test('an added file is fully green and a deleted file fully red', () => {
+  const text = '# Head\n\nPara one.\n\n- item\n'
+  const added = richDiff('', text)
+  assert.equal(added.length, 3)
+  assert.equal(added.every((s) => s.status === 'changed' && s.html.includes('mdd-added')), true)
+  assert.equal(richDiff(text, '').every((s) => s.html.includes('mdd-removed')), true)
+})
+
+test('a reworded paragraph marks only the changed words', () => {
+  const html = changedHtml('The quick brown fox jumps.\n', 'The quick red fox jumps.\n')
+  assert.equal(html, '<div class="mdd-block mdd-modified"><p>The quick <del class="mdd-del">brown</del><ins class="mdd-ins">red</ins> fox jumps.</p>\n</div>')
+})
+
+test('list items are compared one by one', () => {
+  const html = changedHtml('- `{A}` - first\n- `{B}` - second\n', '- `{A}` - first\n- `{C}` - third\n- `{B}` - second\n')
+  assert.match(html, /<li class="mdd-li-added"><code>\{C\}<\/code> - third<\/li>/)
+  assert.equal((html.match(/<ul>/g) ?? []).length, 1)
+})
+
+test('word diff keeps whole inline elements together', () => {
+  assert.equal(diffHtml('<p>a</p>', '<p>a <strong>b</strong></p>'), '<p>a<ins class="mdd-ins"> <strong>b</strong></ins></p>')
+})
+
+test('raw HTML is sanitized', () => {
+  const html = richDiff('', '<script>alert(1)</script>\n\n<a href="javascript:alert(1)" onclick="x()">link</a> <img src="x.png" alt="pic">\n')
+    .map((s) => s.html)
+    .join('')
+  assert.equal(/script|onclick|javascript|<img/i.test(html), false)
+  assert.match(html, /<a>link<\/a>/)
+  assert.match(html, /\[image: pic\]/)
+})
+
+test('sanitizer drops comments and unknown tags but keeps their text', () => {
+  assert.equal(sanitizeHtml('a<!-- hidden -->b<blink>c</blink><style>p{}</style>d'), 'abcd')
+  assert.equal(sanitizeHtml('<a href="https://x.test/?a=1&amp;b=2" title="t">x</a>'), '<a title="t" href="https://x.test/?a=1&amp;b=2">x</a>')
+  assert.equal(sanitizeHtml('1 < 2'), '1 &lt; 2')
+})
+
+test('line diff counts and groups changes into hunks', () => {
+  const before = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')
+  const after = before.replace('line 2', 'line two').replace('line 17', 'line seventeen')
+  const diff = lineDiff(before, after)
+  assert.equal(diff.added, 2)
+  assert.equal(diff.removed, 2)
+  assert.equal(diff.hunks.length, 2)
+  assert.deepEqual(diff.hunks[0].lines.map((l) => l.kind).join(''), '  -+   ')
+})

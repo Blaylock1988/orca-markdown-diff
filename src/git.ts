@@ -1,0 +1,114 @@
+/// <reference types="node" />
+// Reads a workspace's Markdown changes with the local git: committed on the branch since its
+// base, plus uncommitted and untracked files in the working tree.
+
+import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+export type FileStatus = 'added' | 'deleted' | 'modified' | 'renamed'
+export type ChangedFile = { path: string; oldPath: string | null; status: FileStatus }
+export type Base = {
+  /** The ref compared against, such as `upstream/master`; null when none was found. */
+  ref: string | null
+  /** Full hash of the merge-base of HEAD and `ref` (HEAD itself when `ref` is null). */
+  mergeBase: string
+  /** Commits on the branch since the merge-base. */
+  ahead: number
+  reason: string
+}
+
+const MARKDOWN = /\.(md|markdown|mdown|mkd|mdx)$/i
+
+export function git(cwd: string, args: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      ['-c', 'core.quotepath=off', ...args],
+      { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true, encoding: 'utf8' },
+      (error, stdout, stderr) => (error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(stdout))
+    )
+  })
+}
+
+async function tryGit(cwd: string, args: readonly string[]): Promise<string | null> {
+  try {
+    return (await git(cwd, args)).trim()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Candidate base refs, most preferred first. `upstream` comes before `origin` because a fork's
+ * own remote is usually `origin` while its real base is `upstream`.
+ */
+export async function baseCandidates(cwd: string, branch: string | null): Promise<string[]> {
+  const refs: string[] = []
+  if (branch) {
+    // Recorded by VS Code when a branch is made from another branch.
+    const recorded = await tryGit(cwd, ['config', '--get', `branch.${branch}.vscode-merge-base`])
+    if (recorded) refs.push(recorded)
+  }
+  for (const remote of ['origin', 'upstream']) {
+    const head = await tryGit(cwd, ['symbolic-ref', '-q', '--short', `refs/remotes/${remote}/HEAD`])
+    if (head) refs.push(head)
+  }
+  refs.push('upstream/main', 'upstream/master', 'origin/main', 'origin/master', 'main', 'master')
+  return [...new Set(refs)].filter((ref) => ref !== branch)
+}
+
+/**
+ * Of the candidates that exist, picks the one whose merge-base with HEAD is closest to HEAD
+ * (fewest branch commits): a stale or unrelated default branch then never wins. Ties keep the
+ * candidate order.
+ */
+export async function resolveBase(cwd: string, branch: string | null): Promise<Base> {
+  let best: Base | null = null
+  for (const ref of await baseCandidates(cwd, branch)) {
+    const mergeBase = await tryGit(cwd, ['merge-base', 'HEAD', ref])
+    if (!mergeBase) continue
+    const ahead = Number(await tryGit(cwd, ['rev-list', '--count', `${mergeBase}..HEAD`]))
+    if (!best || ahead < best.ahead) {
+      best = { ref, mergeBase, ahead, reason: 'nearest base branch' }
+    }
+  }
+  if (best) return best
+  const head = (await tryGit(cwd, ['rev-parse', 'HEAD'])) ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+  return { ref: null, mergeBase: head, ahead: 0, reason: 'no main or master branch found: showing uncommitted changes only' }
+}
+
+/** Markdown files that differ between the merge-base and the working tree. */
+export async function changedMarkdownFiles(cwd: string, mergeBase: string): Promise<ChangedFile[]> {
+  const tracked = await git(cwd, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', mergeBase, '--'])
+  const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])
+  const newFiles = untracked.split('\0').filter(Boolean).map((path): ChangedFile => ({ path, oldPath: null, status: 'added' }))
+  return [...parseNameStatus(tracked), ...newFiles]
+    .filter((f) => MARKDOWN.test(f.path) || (f.oldPath !== null && MARKDOWN.test(f.oldPath)))
+    .sort((a, b) => a.path.localeCompare(b.path))
+}
+
+export function parseNameStatus(output: string): ChangedFile[] {
+  const parts = output.split('\0')
+  const files: ChangedFile[] = []
+  for (let i = 0; i < parts.length && parts[i]; ) {
+    const code = parts[i++][0]
+    if (code === 'R' || code === 'C') {
+      const oldPath = parts[i++]
+      const path = parts[i++]
+      files.push({ path, oldPath: code === 'R' ? oldPath : null, status: code === 'R' ? 'renamed' : 'added' })
+    } else {
+      const path = parts[i++]
+      files.push({ path, oldPath: null, status: code === 'A' ? 'added' : code === 'D' ? 'deleted' : 'modified' })
+    }
+  }
+  return files
+}
+
+/** The file's text at the merge-base and in the working tree ('' when it does not exist there). */
+export async function fileVersions(cwd: string, mergeBase: string, file: ChangedFile): Promise<{ before: string; after: string }> {
+  const before =
+    file.status === 'added' ? '' : await git(cwd, ['show', `${mergeBase}:${file.oldPath ?? file.path}`]).catch(() => '')
+  const after = file.status === 'deleted' ? '' : await readFile(join(cwd, file.path), 'utf8').catch(() => '')
+  return { before, after }
+}
