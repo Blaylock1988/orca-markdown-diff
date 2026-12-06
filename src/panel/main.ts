@@ -262,4 +262,5 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void refresh()
 })
 
+drawToggles()
 void refresh()

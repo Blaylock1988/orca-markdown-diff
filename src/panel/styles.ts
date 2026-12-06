@@ -3,16 +3,16 @@
 export const STYLES = `
 :root {
   --mdd-ins-bg: rgba(46, 160, 67, 0.22);
-  --mdd-ins-strong: rgba(46, 160, 67, 0.40);
+  --mdd-ins-strong: rgba(46, 160, 67, 0.55);
   --mdd-ins-bar: #2ea043;
   --mdd-del-bg: rgba(248, 81, 73, 0.18);
-  --mdd-del-strong: rgba(248, 81, 73, 0.38);
+  --mdd-del-strong: rgba(248, 81, 73, 0.50);
   --mdd-del-bar: #f85149;
   --mdd-mod-bar: #d29922;
 }
 html.light {
   --mdd-ins-bg: rgba(26, 127, 55, 0.13);
-  --mdd-ins-strong: rgba(26, 127, 55, 0.28);
+  --mdd-ins-strong: rgba(26, 127, 55, 0.30);
   --mdd-ins-bar: #1a7f37;
   --mdd-del-bg: rgba(207, 34, 46, 0.10);
   --mdd-del-strong: rgba(207, 34, 46, 0.24);
@@ -54,13 +54,13 @@ select { width: 100%; }
 .error { color: var(--orca-destructive); }
 
 /* Rendered Markdown */
-.doc { padding: 4px 14px 40px; overflow-wrap: anywhere; }
+.doc { padding: 4px 14px 40px; overflow-wrap: break-word; }
 .doc h1, .doc h2 { border-bottom: 1px solid var(--orca-border); padding-bottom: .25em; }
 .doc h1 { font-size: 1.7em; } .doc h2 { font-size: 1.4em; } .doc h3 { font-size: 1.2em; }
 .doc h1, .doc h2, .doc h3, .doc h4 { margin: 1em 0 .5em; line-height: 1.25; }
 .doc p, .doc ul, .doc ol, .doc pre, .doc blockquote, .doc table { margin: 0 0 .8em; }
 .doc a { color: var(--orca-primary); text-decoration: underline; cursor: pointer; }
-.doc code { font: .9em var(--orca-font-mono, monospace); background: var(--orca-muted); padding: .1em .35em; border-radius: 4px; }
+.doc code { font: .9em var(--orca-font-mono, monospace); font-variant-ligatures: none; background: var(--orca-muted); padding: .1em .35em; border-radius: 4px; }
 .doc pre { background: var(--orca-muted); padding: 10px; border-radius: 6px; overflow: auto; }
 .doc pre code { background: none; padding: 0; }
 .doc blockquote { border-left: 3px solid var(--orca-border); padding-left: 10px; color: var(--orca-muted-foreground); }
@@ -73,6 +73,7 @@ select { width: 100%; }
 /* Changes */
 .mdd-ins { background: var(--mdd-ins-strong); text-decoration: none; border-radius: 2px; }
 .mdd-del { background: var(--mdd-del-strong); text-decoration: line-through; text-decoration-color: var(--mdd-del-bar); border-radius: 2px; }
+.mdd-del + .mdd-ins { margin-left: 3px; }
 .mdd-block { border-left: 3px solid transparent; padding: 2px 0 2px 8px; margin: 0 0 .8em -11px; border-radius: 2px; }
 .mdd-block > :last-child, .mdd-block table:last-child { margin-bottom: 0; }
 .mdd-added { background: var(--mdd-ins-bg); border-left-color: var(--mdd-ins-bar); }
@@ -84,12 +85,12 @@ select { width: 100%; }
 .mdd-row-added > :first-child { box-shadow: inset 3px 0 var(--mdd-ins-bar); }
 .mdd-row-removed > :first-child { box-shadow: inset 3px 0 var(--mdd-del-bar); }
 .mdd-row-changed > :first-child { box-shadow: inset 3px 0 var(--mdd-mod-bar); }
-.mdd-comment { font: 11px var(--orca-font-mono, monospace); color: var(--orca-muted-foreground); padding: 2px 8px; margin: 0 0 4px -11px; border-left: 3px solid; }
+.mdd-comment { font: 11px var(--orca-font-mono, monospace); color: var(--orca-muted-foreground); padding: 2px 8px; margin: 0 0 4px -11px; border-left-width: 3px; border-left-style: solid; }
 .gap { display: block; width: calc(100% + 22px); margin: 0 -11px .8em; padding: 4px; border: 1px dashed var(--orca-border); border-radius: 6px; background: transparent; color: var(--orca-muted-foreground); cursor: pointer; font-size: 12px; }
 .gap:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 
 /* Line diff */
-.lines { font: 12px/1.45 var(--orca-font-mono, monospace); padding: 6px 0 40px; }
+.lines { font: 12px/1.45 var(--orca-font-mono, monospace); font-variant-ligatures: none; padding: 6px 0 40px; }
 .hunk { border-top: 1px solid var(--orca-border); margin-top: 8px; }
 .line { display: grid; grid-template-columns: 3.2em 3.2em 1.2em 1fr; white-space: pre-wrap; overflow-wrap: anywhere; }
 .line .n { color: var(--orca-muted-foreground); text-align: right; padding-right: 6px; user-select: none; }
