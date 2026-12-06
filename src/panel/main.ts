@@ -6,6 +6,8 @@ import type { Segment } from '../diff/rich-diff.ts'
 import { STYLES } from './styles.ts'
 import { escapeHtml as escape } from '../render/escape.ts'
 import { PageImages, imageChange, pictureHtml, type Picture } from './images.ts'
+import { DiagramCache, needsSource, planDiagrams, shownHtml, stackPair, zoomHtml, type Plan, type Side, type Theme } from './diagrams.ts'
+import { mermaidFrame } from './mermaid-frame.ts'
 
 type View = 'rendered' | 'lines'
 type Scope = 'changes' | 'whole'
@@ -178,6 +180,7 @@ function drawContent(): void {
   if (state.file.note) return void (content.innerHTML = message(state.file.note))
   content.innerHTML = state.view === 'lines' ? linesHtml(state.file) : renderedHtml(state.file)
   content.querySelectorAll<HTMLElement>('.mdd-img[data-src]').forEach((el, i) => placeImage(el, i < EAGER_IMAGES))
+  placeDiagrams()
 }
 
 /** Images loaded as soon as the page is drawn; the ones after them wait until scrolled near. */
@@ -227,6 +230,126 @@ function drawPicture(el: HTMLElement, picture: Picture): void {
   el.innerHTML = picture.kind === 'error' ? label + drawn : drawn + label
   el.classList.remove('mdd-img-loading')
   el.classList.add(picture.kind === 'error' ? 'mdd-img-failed' : 'mdd-img-loaded')
+}
+
+// Mermaid diagrams: drawn in a sandboxed frame once they come near the visible part of the page.
+// The frame and Mermaid load on the first diagram, so pages without one never load them.
+
+let diagrams: DiagramCache | null = null
+const diagramPlans = new WeakMap<HTMLElement, Plan>()
+
+/** Orca's theme: the class on <html> at load, then what each `theme` event says. */
+let orcaTheme: Theme = document.documentElement.classList.contains('light') ? 'light' : 'dark'
+const currentTheme = (): Theme => orcaTheme
+
+function placeDiagrams(): void {
+  const placeholders = [...content.querySelectorAll<HTMLElement>('.mdd-diagram')]
+  planDiagrams(placeholders).forEach((plan, i) => {
+    const el = placeholders[i]
+    diagramPlans.set(el, plan)
+    el.insertAdjacentHTML(
+      'afterbegin',
+      `<div class="mdd-dia-view"></div><button class="mdd-dia-toggle" type="button" aria-expanded="false">Show source</button>`
+    )
+    showDiagram(el, i < EAGER_DIAGRAMS)
+  })
+}
+
+/** Diagrams drawn as soon as the page is drawn, as for images: a hidden page never sees scrolling. */
+const EAGER_DIAGRAMS = 3
+
+/** Draws the diagram at once when every side is known, else now or once it is near the view. */
+function showDiagram(el: HTMLElement, now = false): void {
+  const plan = diagramPlans.get(el)
+  if (!plan) return
+  const theme = currentTheme()
+  const known = plan.sources.map((source, i) => sideKnown(plan, i) ?? diagrams?.ready(source, theme))
+  if (known.every((side) => side)) return drawDiagram(el, plan, known as Side[])
+  el.classList.add('mdd-dia-loading')
+  if (now) void loadDiagram(el)
+  else diagramObserver.observe(el)
+}
+
+function sideKnown(plan: Plan, i: number): Side | undefined {
+  const skip = plan.skip[i]
+  return skip ? { kind: 'skipped', message: skip } : undefined
+}
+
+const diagramObserver = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      diagramObserver.unobserve(entry.target)
+      void loadDiagram(entry.target as HTMLElement)
+    }
+  },
+  { root: document, rootMargin: '300px 0px' }
+)
+
+async function loadDiagram(el: HTMLElement): Promise<void> {
+  const plan = diagramPlans.get(el)
+  if (!plan) return
+  const theme = currentTheme()
+  diagrams ??= new DiagramCache(mermaidFrame())
+  const cache = diagrams
+  const sides = await Promise.all(plan.sources.map((source, i) => sideKnown(plan, i) ?? cache.side(source, theme)))
+  if (el.isConnected && theme === currentTheme()) drawDiagram(el, plan, sides)
+}
+
+function drawDiagram(el: HTMLElement, plan: Plan, sides: Side[]): void {
+  const view = el.querySelector<HTMLElement>('.mdd-dia-view')
+  const shown = { change: plan.change, sides, stacked: sides.length === 2 && stackPair(sides, view?.clientWidth ?? 0) }
+  if (view) view.innerHTML = shownHtml(shown)
+  el.classList.remove('mdd-dia-loading')
+  if (needsSource(shown)) toggleSource(el, true)
+}
+
+// Full-size view: the same data URI in an <img>, in an overlay over the panel.
+
+let zoomReturn: HTMLElement | null = null
+
+function openZoom(button: HTMLElement): void {
+  const img = button.querySelector('img')
+  const html = img && zoomHtml(img.getAttribute('src') ?? '', img.alt)
+  if (!html) return
+  closeZoom()
+  zoomReturn = button
+  document.body.insertAdjacentHTML('beforeend', html)
+  document.querySelector<HTMLElement>('.mdd-zoom-close')?.focus()
+}
+
+function closeZoom(): void {
+  const zoom = document.querySelector('.mdd-zoom')
+  if (!zoom) return
+  zoom.remove()
+  if (zoomReturn?.isConnected) zoomReturn.focus()
+  zoomReturn = null
+}
+
+document.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('.mdd-zoom')) closeZoom()
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeZoom()
+  // Focus stays on the close button while the overlay is open.
+  else if (event.key === 'Tab' && document.querySelector('.mdd-zoom')) {
+    event.preventDefault()
+    document.querySelector<HTMLElement>('.mdd-zoom-close')?.focus()
+  }
+})
+
+// A changed diagram's pair stacks or sits side by side by the panel's width: redraw on resize.
+let resizeTimer = 0
+window.addEventListener('resize', () => {
+  window.clearTimeout(resizeTimer)
+  resizeTimer = window.setTimeout(() => content.querySelectorAll<HTMLElement>('.mdd-diagram:not(.mdd-dia-loading)').forEach((el) => showDiagram(el)), 150)
+})
+
+function toggleSource(el: HTMLElement, open = !el.classList.contains('mdd-dia-open')): void {
+  el.classList.toggle('mdd-dia-open', open)
+  const button = el.querySelector('.mdd-dia-toggle')
+  button?.setAttribute('aria-expanded', String(open))
+  if (button) button.textContent = open ? 'Hide source' : 'Show source'
 }
 
 function renderedHtml(file: FileResult): string {
@@ -311,6 +434,11 @@ document.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((b) =>
 
 content.addEventListener('click', (event) => {
   const target = event.target as HTMLElement
+  const zoom = target.closest<HTMLElement>('.mdd-dia-zoom')
+  if (zoom) return openZoom(zoom)
+  const toggle = target.closest<HTMLElement>('.mdd-dia-toggle')
+  const diagram = toggle?.closest<HTMLElement>('.mdd-diagram')
+  if (diagram) return toggleSource(diagram)
   const gap = target.closest<HTMLButtonElement>('button[data-gap]')
   if (gap) {
     state.expandedGaps.add(Number(gap.dataset.gap))
@@ -328,6 +456,11 @@ content.addEventListener('click', (event) => {
 orca.plugin.on('mdiff.pinned', () => void refresh())
 orca.on('workspace.changed', () => {
   if (!state.pinnedId) void refresh()
+})
+// Diagrams are drawn for the theme in use: draw them again in the new one.
+orca.on('theme', ({ colorScheme }) => {
+  orcaTheme = colorScheme === 'light' ? 'light' : 'dark'
+  content.querySelectorAll<HTMLElement>('.mdd-diagram').forEach((el, i) => showDiagram(el, i < EAGER_DIAGRAMS))
 })
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void refresh()

@@ -86,6 +86,34 @@ select { width: 100%; }
 .mdd-cap { display: block; line-height: 1.4; font-size: 11px; text-align: center; color: var(--orca-muted-foreground); padding-top: 2px; }
 .mdd-ins > .mdd-img-loaded, .mdd-del > .mdd-img-loaded { background: none; }
 
+/* Mermaid diagrams */
+.mdd-sandbox { position: fixed; left: -10000px; top: 0; width: 1200px; height: 900px; border: 0; visibility: hidden; }
+.mdd-diagram { margin: 0 0 .8em; }
+.mdd-dia-view { line-height: 0; }
+.mdd-dia-loading .mdd-dia-view:empty { line-height: 1.5; min-height: 2.5em; }
+.mdd-dia-loading .mdd-dia-view:empty::before { content: "Drawing diagram…"; color: var(--orca-muted-foreground); font-size: 12px; }
+.mdd-dia { display: inline-block; position: relative; max-width: 100%; vertical-align: top; border-radius: 4px; margin: 2px 0; }
+.mdd-dia img { display: block; max-width: 100%; height: auto; }
+.mdd-dia.mdd-pic-added, .mdd-dia.mdd-pic-removed { padding: 4px; }
+.mdd-pic-pair > .mdd-dia { flex: 1 1 0; min-width: 200px; max-width: calc(50% - 4px); }
+.mdd-pic-stack { flex-direction: column; align-items: stretch; }
+.mdd-pic-stack > .mdd-dia { flex: none; max-width: 100%; }
+@media (max-width: 440px) { .mdd-pic-pair > .mdd-dia { max-width: 100%; } }
+.mdd-dia-zoom { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; cursor: zoom-in; border-radius: 3px; }
+.mdd-dia-zoom:focus-visible { outline: 2px solid var(--orca-primary); outline-offset: 2px; }
+.mdd-zoom { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--orca-background); cursor: zoom-out; }
+.mdd-zoom-close { flex: none; align-self: flex-end; margin: 6px 8px; padding: 2px 10px; height: 26px; border: 1px solid var(--orca-input); border-radius: 6px; background: var(--orca-secondary); color: var(--orca-secondary-foreground); cursor: pointer; }
+.mdd-zoom-close:focus-visible { outline: 2px solid var(--orca-primary); outline-offset: 1px; }
+.mdd-zoom-body { flex: 1; overflow: auto; padding: 0 12px 12px; }
+.mdd-zoom-body img { display: block; max-width: none; margin: 0 auto; }
+.mdd-dia-note { line-height: 1.4; font-size: 12px; padding: 6px 8px; border: 1px dashed var(--orca-border); color: var(--orca-muted-foreground); }
+.mdd-dia-detail { display: block; margin-top: 4px; font: 11px/1.4 var(--orca-font-mono, monospace); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--orca-foreground); }
+.mdd-dia-note.mdd-pic-added, .mdd-dia-note.mdd-pic-removed { border-style: solid; }
+.mdd-dia-toggle { display: block; margin: 4px 0 0; padding: 0; border: 0; background: none; color: var(--orca-muted-foreground); font-size: 12px; cursor: pointer; text-decoration: underline dotted; }
+.mdd-dia-toggle:hover { color: var(--orca-foreground); }
+.mdd-diagram > .mdd-diagram-src { display: none; margin: 4px 0 0; }
+.mdd-diagram.mdd-dia-open > .mdd-diagram-src { display: block; }
+
 /* Changes */
 .mdd-ins { background: var(--mdd-ins-strong); text-decoration: none; border-radius: 2px; }
 .mdd-del { background: var(--mdd-del-strong); text-decoration: line-through; text-decoration-color: var(--mdd-del-bar); border-radius: 2px; }

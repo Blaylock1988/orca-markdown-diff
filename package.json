@@ -1,12 +1,13 @@
 {
   "name": "orca-markdown-diff",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "MIT",
   "description": "Orca plugin: rich (rendered) diff of a workspace's changed Markdown files.",
   "type": "module",
   "scripts": {
     "vendor": "esbuild node_modules/markdown-it/index.mjs --bundle --format=esm --platform=neutral --main-fields=module,main --minify --legal-comments=eof --outfile=vendor/markdown-it.mjs",
+    "vendor:mermaid": "node scripts/vendor-mermaid.mjs",
     "typecheck": "tsc -p .",
     "test": "orca plugin test . --json",
     "check": "orca plugin check . --json"
@@ -16,6 +17,7 @@
     "@types/node": "^24.19.4",
     "esbuild": "^0.28.2",
     "markdown-it": "^14.3.3",
+    "mermaid": "12.3.0",
     "typescript": "^7.0.2"
   }
 }
