@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as main from './worker.ts'
-import { MAX_IMAGE_BYTES, resolveImage } from './images.ts'
+import { MAX_IMAGE_BYTES, isInside, resolveImage } from './images.ts'
 import { PageImages, fetchImage, imageChange, pictureHtml, type Request } from './panel/images.ts'
 import { richDiff } from './diff/rich-diff.ts'
 
@@ -27,9 +27,25 @@ test('image paths resolve inside the repository only', () => {
   for (const src of ['../../outside.png', '..\\..\\outside.png', 'img/../../../x.png', 'C:/Windows/x.png', 'C:\\x.png', '//server/share/x.png', 'file:///etc/x.png']) {
     assert.match(ok('docs/guide.md', src), /^refused: outside this repository/, src)
   }
+  // Percent-encoded dots and backslashes are decoded before the check.
+  for (const src of ['%2e%2e/%2e%2e/outside.png', '%2E%2E%2F%2E%2E%2Foutside.png', '..%5c..%5coutside.png', 'img%5c..%5c..%5c..%5cx.png']) {
+    assert.match(ok('docs/guide.md', src), /^refused: outside this repository/, src)
+  }
+  // A folder whose name only starts with two dots is inside.
+  assert.equal(ok('docs/guide.md', '../..assets/a.png'), '..assets/a.png')
+  assert.equal(ok('guide.md', '..foo/a.png'), '..foo/a.png')
+  for (const src of ['.git/x.png', '../.git/x.png', 'sub/.GIT/x.png', '/.Git/objects/x.png', '.git./x.png', '.git%20/x.png']) {
+    assert.match(ok('docs/guide.md', src), /^refused: inside the \.git folder/, src)
+  }
+  assert.equal(ok('a.md', '.github/logo.png'), '.github/logo.png')
   assert.match(ok('a.md', 'https://example.com/x.png'), /^refused: web images/)
   assert.match(ok('a.md', 'notes.txt'), /^unsupported: image type not shown/)
   assert.match(ok('a.md', 'x.bmp'), /^unsupported/)
+})
+
+test('a path counts as inside unless it climbs out of the root', () => {
+  for (const inside of ['a.png', '..foo\\a.png', '..foo/a.png', 'img\\..b.png']) assert.equal(isInside(inside), true, inside)
+  for (const outside of ['', '..', '..\\x.png', '../x.png', '/x.png']) assert.equal(isInside(outside), false, outside)
 })
 
 function makeRepo(): string {
@@ -106,6 +122,10 @@ test('the worker reads old images from the base commit and new ones from the wor
 
     const escape = await image('../../secret.png', 'new')
     assert.equal(escape.status, 'refused')
+    // A real folder named `..assets` is read, not taken for a climb out of the repository.
+    mkdirSync(join(dir, '..assets'))
+    writeFileSync(join(dir, '..assets', 'dots.png'), PNG_A)
+    assert.equal((await image('../..assets/dots.png', 'new')).status, 'ok')
 
     const big = await image('img/big.png', 'new')
     assert.equal(big.status, 'too-large')

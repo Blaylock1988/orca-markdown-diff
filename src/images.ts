@@ -49,6 +49,10 @@ export function resolveImage(mdPath: string, src: string): ImageRef {
   if (normalized === '..' || normalized.startsWith('../') || normalized === '.' || normalized.endsWith('/')) {
     return refuse('refused', `outside this repository: ${src}`)
   }
+  // Git's own folder is never shown. Windows ignores trailing dots and spaces in names (`.git.`).
+  if (normalized.split('/').some((segment) => segment.replace(/[. ]+$/, '').toLowerCase() === '.git')) {
+    return refuse('refused', `inside the .git folder: ${src}`)
+  }
   const extension = /\.([a-z0-9]+)$/i.exec(normalized)?.[1].toLowerCase() ?? ''
   const mime = IMAGE_TYPES[extension]
   if (!mime) return refuse('unsupported', `image type not shown: ${src}`)
@@ -76,15 +80,23 @@ export async function workingImage(cwd: string, path: string, limit: number): Pr
   if (!info.isFile()) return missing(path)
   // A linked folder on the way could still lead out of the repository.
   const [root, real] = await Promise.all([realpath(cwd), realpath(full)])
-  const inside = relative(root, real)
-  if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
+  if (!isInside(relative(root, real))) {
     return { result: { status: 'refused', message: `outside this repository: ${path}` } }
   }
   if (info.size > limit) return tooLarge(path, info.size, limit)
   return { bytes: await readFile(full) }
 }
 
-type TreeEntry = { mode: string; type: string; hash: string; size: number }
+/**
+ * True when `inside` (from `path.relative(root, file)`) names a file under the root. A folder
+ * whose name only starts with `..` (`..assets`) is inside; `..` and `../x` are not.
+ */
+export function isInside(inside: string): boolean {
+  if (!inside || isAbsolute(inside)) return false
+  return !(inside === '..' || inside.startsWith('../') || inside.startsWith('..\\'))
+}
+
+type TreeEntry ={ mode: string; type: string; hash: string; size: number }
 
 /** The file's entry at `commit`, or null when it is not there. */
 export async function treeEntry(cwd: string, commit: string, path: string): Promise<TreeEntry | null> {
