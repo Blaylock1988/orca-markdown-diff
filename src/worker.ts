@@ -2,8 +2,9 @@
 // panel shows. Orca starts it on the panel's first request and transpiles it when it loads.
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol.ts'
-import type { FileResult, FilesResult, WorkspaceInfo } from './protocol.ts'
-import { changedMarkdownFiles, fileVersions, folderExists, resolveBase, type Base, type ChangedFile } from './git.ts'
+import type { FileResult, FilesResult, ImageResult, WorkspaceInfo } from './protocol.ts'
+import { changedFiles, fileVersions, folderExists, resolveBase, type Base, type ChangedFile } from './git.ts'
+import { CHUNK_CHARS, MAX_IMAGE_BYTES, committedImage, comparedWithCommit, markChangedImages, resolveImage, workingImage } from './images.ts'
 import { lineDiff } from './diff/line-diff.ts'
 import { richDiff } from './diff/rich-diff.ts'
 import { mapLimit } from './pool.ts'
@@ -28,7 +29,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   // What the last file list found, so clicking a file does not search for the base again.
-  let listed: { workspaceId: string; path: string; base: Base; changed: ChangedFile[] } | null = null
+  let listed: { workspaceId: string; path: string; base: Base; changed: ChangedFile[]; others: Set<string> } | null = null
 
   orca.panels.handle('mdiff.files', async (): Promise<FilesResult> => {
     const { workspace, pinned } = await shownWorkspace(orca)
@@ -36,8 +37,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       if (!(await folderExists(workspace.path))) throw new MissingFolderError()
       const base = await resolveBase(workspace.path, workspace.branch)
-      const changed = await changedMarkdownFiles(workspace.path, base.mergeBase)
-      listed = { workspaceId: workspace.id, path: workspace.path, base, changed }
+      const { markdown: changed, others } = await changedFiles(workspace.path, base.mergeBase)
+      listed = { workspaceId: workspace.id, path: workspace.path, base, changed, others }
       const files = await mapLimit(changed, MAX_GIT_JOBS, async (file) => {
         const { before, after } = await fileVersions(workspace.path, base.mergeBase, file)
         const { added, removed } = lineDiff(before, after, 0)
@@ -49,7 +50,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('mdiff.file', async ({ path }): Promise<FileResult> => {
+  /** The shown workspace's changed file at `path`, from the last list or a fresh look. */
+  async function changedFile(path: string): Promise<{ cwd: string; mergeBase: string; file: ChangedFile; others: Set<string> }> {
     const { workspace } = await shownWorkspace(orca)
     if (!workspace) throw new Error('No workspace is shown.')
     let known = listed?.workspaceId === workspace.id && listed.path === workspace.path ? listed : null
@@ -58,13 +60,58 @@ export default function activate(orca: OrcaWorkerApi): void {
       // Not in the last list (or none yet): look again, in case the file changed since.
       if (!(await folderExists(workspace.path))) throw new Error(gitError(new MissingFolderError()))
       const base = await resolveBase(workspace.path, workspace.branch)
-      const changed = await changedMarkdownFiles(workspace.path, base.mergeBase)
-      known = listed = { workspaceId: workspace.id, path: workspace.path, base, changed }
+      const { markdown: changed, others } = await changedFiles(workspace.path, base.mergeBase)
+      known = listed = { workspaceId: workspace.id, path: workspace.path, base, changed, others }
       file = changed.find((f) => f.path === path)
     }
     if (!file) throw new Error(`${path} has no changes any more. Press Refresh.`)
-    return fileDiff(workspace.path, known.base.mergeBase, file)
+    return { cwd: workspace.path, mergeBase: known.base.mergeBase, file, others: known.others }
+  }
+
+  orca.panels.handle('mdiff.file', async ({ path }): Promise<FileResult> => {
+    const { cwd, mergeBase, file, others } = await changedFile(path)
+    return fileDiff(cwd, mergeBase, file, others)
   })
+
+  const images = new ImageCache()
+
+  orca.panels.handle('mdiff.image', async (request): Promise<ImageResult> => {
+    const { cwd, mergeBase, file } = await changedFile(request.path)
+    const mdPath = request.side === 'old' ? (file.oldPath ?? file.path) : file.path
+    const ref = resolveImage(mdPath, request.src)
+    if (!ref.ok) return ref.result
+    const key = [cwd, mergeBase, request.side, ref.path].join('\0')
+    const offset = request.offset ?? 0
+    let entry = offset > 0 ? images.get(key) : undefined
+    if (!entry) {
+      const limit = Math.min(MAX_IMAGE_BYTES, request.limit ?? MAX_IMAGE_BYTES)
+      const read =
+        request.side === 'old' ? await committedImage(cwd, mergeBase, ref.path, limit) : await workingImage(cwd, ref.path, limit)
+      if ('result' in read) return read.result
+      const old = request.side === 'new' && request.compare ? await comparedWithCommit(cwd, mergeBase, ref.path) : undefined
+      entry = { mime: ref.mime, size: read.bytes.length, data: read.bytes.toString('base64'), ...(old ? { old } : {}) }
+      images.set(key, entry)
+    }
+    const end = offset + CHUNK_CHARS
+    const chunk = { mime: entry.mime, size: entry.size, data: entry.data.slice(offset, end), next: end < entry.data.length ? end : null }
+    // Orca refuses answers holding `undefined`, so `old` is left out unless known.
+    return entry.old ? { status: 'ok', ...chunk, old: entry.old } : { status: 'ok', ...chunk }
+  })
+}
+
+type CachedImage = { mime: string; size: number; data: string; old?: 'same' | 'changed' | 'missing' }
+
+/** The last few images read, so the later chunks of a large one come from the same read. */
+class ImageCache {
+  private readonly entries = new Map<string, CachedImage>()
+  get(key: string): CachedImage | undefined {
+    return this.entries.get(key)
+  }
+  set(key: string, image: CachedImage): void {
+    this.entries.delete(key)
+    this.entries.set(key, image)
+    while (this.entries.size > 8) this.entries.delete(this.entries.keys().next().value as string)
+  }
 }
 
 class MissingFolderError extends Error {
@@ -73,13 +120,13 @@ class MissingFolderError extends Error {
   }
 }
 
-async function fileDiff(cwd: string, mergeBase: string, file: ChangedFile): Promise<FileResult> {
+async function fileDiff(cwd: string, mergeBase: string, file: ChangedFile, changedPaths: Set<string>): Promise<FileResult> {
   const { before, after, note } = await fileVersions(cwd, mergeBase, file)
   if (note) return { path: file.path, status: file.status, segments: [], hunks: [], trimmed: false, note }
   const result: FileResult = {
     path: file.path,
     status: file.status,
-    segments: richDiff(before, after),
+    segments: markChangedImages(richDiff(before, after), file.path, changedPaths),
     hunks: lineDiff(before, after).hunks,
     trimmed: false
   }

@@ -5,6 +5,7 @@ import type { FileResult, FilesResult, WorkspaceInfo } from '../protocol.ts'
 import type { Segment } from '../diff/rich-diff.ts'
 import { STYLES } from './styles.ts'
 import { escapeHtml as escape } from '../render/escape.ts'
+import { PageImages, imageChange, pictureHtml, type Picture } from './images.ts'
 
 type View = 'rendered' | 'lines'
 type Scope = 'changes' | 'whole'
@@ -22,6 +23,8 @@ const state = {
   view: 'rendered' as View,
   scope: 'changes' as Scope,
   expandedGaps: new Set<number>(),
+  /** The open file's images, fetched as they scroll into view. */
+  images: null as PageImages | null,
   loading: false
 }
 
@@ -63,7 +66,9 @@ function errorText(error: unknown): string {
 
 let refreshAgain = false
 
-async function refresh(): Promise<void> {
+/** Reads the changes again. Images already shown stay unless `reloadImages` (the Refresh button). */
+async function refresh(reloadImages = false): Promise<void> {
+  if (reloadImages) state.images = null
   if (state.loading) {
     refreshAgain = true
     return
@@ -97,6 +102,12 @@ async function loadFile(): Promise<void> {
   state.fileError = null
   state.expandedGaps.clear()
   const requested = state.selected
+  // The same file of the same workspace keeps its images, so they do not flash on every refresh.
+  const imagesKey = `${state.files?.workspace?.id ?? ''}\n${requested}`
+  if (!requested) state.images = null
+  else if (state.images?.key !== imagesKey) {
+    state.images = new PageImages((input) => orca.plugin.request('mdiff.image', input, { timeoutMs: 30_000 }), requested, imagesKey)
+  }
   if (!requested) return drawContent()
   content.innerHTML = message('Rendering…')
   let file: FileResult | null = null
@@ -165,7 +176,57 @@ function drawContent(): void {
   if (state.fileError) return void (content.innerHTML = message(state.fileError, true))
   if (!state.file) return
   if (state.file.note) return void (content.innerHTML = message(state.file.note))
-  content.innerHTML =state.view === 'lines' ? linesHtml(state.file) : renderedHtml(state.file)
+  content.innerHTML = state.view === 'lines' ? linesHtml(state.file) : renderedHtml(state.file)
+  content.querySelectorAll<HTMLElement>('.mdd-img[data-src]').forEach((el, i) => placeImage(el, i < EAGER_IMAGES))
+}
+
+/** Images loaded as soon as the page is drawn; the ones after them wait until scrolled near. */
+const EAGER_IMAGES = 8
+
+/** Marks a web image, or draws a picture that already came, or loads it now or once in view. */
+function placeImage(el: HTMLElement, now: boolean): void {
+  const src = el.dataset.src ?? ''
+  if (/^https?:/i.test(src)) {
+    // The panel may not load anything from the web: offer the image in the browser instead.
+    el.classList.add('mdd-img-web')
+    el.title = `Web image, not loaded here. Click to open it in your browser: ${src}`
+    return
+  }
+  const picture = state.images?.loaded(src, imageChange(el))
+  if (picture) drawPicture(el, picture)
+  else if (now) loadImage(el)
+  else imageObserver.observe(el)
+}
+
+// Images load only once they come near the visible part of the page. The root is the panel's
+// own document, so where Orca places the panel's frame does not matter.
+const imageObserver = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      imageObserver.unobserve(entry.target)
+      loadImage(entry.target as HTMLElement)
+    }
+  },
+  { root: document, rootMargin: '300px 0px' }
+)
+
+function loadImage(el: HTMLElement): void {
+  const images = state.images
+  if (!images) return
+  el.classList.add('mdd-img-loading')
+  void images.picture(el.dataset.src ?? '', imageChange(el)).then((picture) => {
+    if (el.isConnected && state.images === images) drawPicture(el, picture)
+  })
+}
+
+function drawPicture(el: HTMLElement, picture: Picture): void {
+  const alt = (el.textContent ?? '').replace(/^\[image:?\s*|\]$/g, '')
+  const label = `<span class="mdd-img-label">${el.innerHTML}</span>`
+  const drawn = pictureHtml(picture, alt, el.dataset.width)
+  el.innerHTML = picture.kind === 'error' ? label + drawn : drawn + label
+  el.classList.remove('mdd-img-loading')
+  el.classList.add(picture.kind === 'error' ? 'mdd-img-failed' : 'mdd-img-loaded')
 }
 
 function renderedHtml(file: FileResult): string {
@@ -219,7 +280,7 @@ function linesHtml(file: FileResult): string {
 
 // Events
 
-$('refresh').addEventListener('click', () => void refresh())
+$('refresh').addEventListener('click', () => void refresh(true))
 
 workspaceSelect.addEventListener('change', () => {
   void orca.plugin.request('mdiff.pin', { workspaceId: workspaceSelect.value || null })
@@ -257,9 +318,10 @@ content.addEventListener('click', (event) => {
     return
   }
   const link = target.closest<HTMLAnchorElement>('a')
-  if (!link) return
+  const webImage = target.closest<HTMLElement>('.mdd-img-web')
+  if (!link && !webImage) return
   event.preventDefault()
-  const href = link.getAttribute('href') ?? ''
+  const href = link?.getAttribute('href') ?? webImage?.dataset.src ?? ''
   if (/^https?:/i.test(href)) void orca.shell?.openExternal(href)
 })
 
