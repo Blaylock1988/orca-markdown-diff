@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-12-05
+
+- Labels changed HTML comments "Not shown on the page: `<!--Tags-->`" (was "hidden comment: Tags"), in
+  smaller muted text with a tooltip, so it reads as a note about something invisible.
+
 ## 0.1.0 - 2026-12-05
 
 First release.

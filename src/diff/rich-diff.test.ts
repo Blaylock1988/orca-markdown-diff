@@ -54,8 +54,14 @@ test('a new card between cards shows as added blocks, with its hidden comment', 
   const after = CARD('First.') + '\n' + CARD('Middle.').replace(/ActivateEvent/g, 'Tags') + '\n' + CARD('Last.').replace(/ActivateEvent/g, 'Zeta')
   const segments = richDiff(before, after).filter((s) => s.status === 'changed')
   assert.equal(segments.length, 2)
-  assert.match(segments[0].html, /mdd-comment mdd-added">hidden comment: Tags</)
+  assert.match(segments[0].html, /mdd-comment mdd-added">Not shown on the page: <code>&lt;!--Tags --&gt;<\/code><\/div>/)
   assert.match(segments[1].html, /^<div class="mdd-block mdd-added"><table>/)
+})
+
+test('a removed comment is labelled as not shown on the page, with a tooltip', () => {
+  const html = changedHtml('Text.\n\n<!--Old note-->\n\nMore.\n', 'Text.\n\nMore.\n')
+  assert.match(html, /title="HTML comment: invisible on the rendered page[^"]*" class="mdd-comment mdd-removed">Not shown on the page: <code>&lt;!--Old note--&gt;<\/code>/)
+  assert.doesNotMatch(html, /hidden comment/)
 })
 
 test('an added file is fully green and a deleted file fully red', () => {

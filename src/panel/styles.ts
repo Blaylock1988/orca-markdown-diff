@@ -85,7 +85,8 @@ select { width: 100%; }
 .mdd-row-added > :first-child { box-shadow: inset 3px 0 var(--mdd-ins-bar); }
 .mdd-row-removed > :first-child { box-shadow: inset 3px 0 var(--mdd-del-bar); }
 .mdd-row-changed > :first-child { box-shadow: inset 3px 0 var(--mdd-mod-bar); }
-.mdd-comment { font: 11px var(--orca-font-mono, monospace); color: var(--orca-muted-foreground); padding: 2px 8px; margin: 0 0 4px -11px; border-left-width: 3px; border-left-style: solid; }
+.mdd-comment { font: 10px var(--orca-font-mono, monospace); color: var(--orca-muted-foreground); opacity: .85; padding: 2px 8px; margin: 0 0 4px -11px; border-left-width: 3px; border-left-style: solid; }
+.mdd-comment code { font: inherit; color: inherit; background: none; padding: 0; }
 .gap { display: block; width: calc(100% + 22px); margin: 0 -11px .8em; padding: 4px; border: 1px dashed var(--orca-border); border-radius: 6px; background: transparent; color: var(--orca-muted-foreground); cursor: pointer; font-size: 12px; }
 .gap-note { margin: 0 0 .8em; padding: 4px; text-align: center; font-size: 12px; color: var(--orca-muted-foreground); }
 .gap:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
