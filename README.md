@@ -30,10 +30,13 @@ rendered outside Orca, because Orca only switches theme for a screenshot while i
 
 ## Install
 
-Plugins that run code need your approval once. From a terminal in Orca:
+Plugins that run code need your approval once. Clone the repository, then install from a terminal in
+Orca. Use a fresh clone: do not run `npm install` in it first, because Orca counts every file in the
+folder.
 
 ```
-orca plugin install C:\Users\blayl\source\repos\orca-markdown-diff
+git clone https://github.com/Blaylock1988/orca-markdown-diff
+orca plugin install <folder you cloned to>
 ```
 
 Orca lists what the plugin may do (run its own code on this computer, read your workspace list,
@@ -42,6 +45,10 @@ to install. Then open the **Markdown Diff** panel (the page icon) in the right s
 
 A change to the plugin's files or access gives a new fingerprint, so approve again after
 updating it.
+
+**What it touches:** the plugin's worker runs `git` and reads the Markdown files of the local Orca
+workspaces on this computer (any workspace in your list, not only the open one). It sends nothing
+over the network. It needs Git 2.24 or newer.
 
 ## How it picks what to compare against
 
@@ -61,6 +68,9 @@ compares with `upstream/master` when `origin/master` is behind, and a stale loca
 wins. The line under the workspace picker says which base it used. If none exists it shows only
 uncommitted changes.
 
+If you made a branch from another feature branch (not from `main`), the panel still compares it
+with the nearest of those base branches, so it can also show the parent branch's changes.
+
 Orca records a workspace's own base ref, but the plugin API does not give it to plugins yet, so
 the plugin cannot use it.
 
@@ -69,6 +79,7 @@ the plugin cannot use it.
 - Images are not loaded (the panel has no network or file access); they show as `[image: alt text]`.
 - Links to web pages open in your browser after Orca asks; links inside the page do nothing.
 - Only workspaces on this computer (not SSH or other servers).
+- A Markdown file that is a symbolic link shows a short note instead of its target.
 - Very large files (about 900 KB of rendered page) leave out unchanged sections.
 - A table whose columns were added or removed shows changed rows as removed plus added rows.
 
@@ -86,4 +97,10 @@ the plugin cannot use it.
   installed or downloaded at runtime. `npm install` is only for type-checking and rebuilding it.
 - `orca plugin test .` runs the tests (diff logic, sanitizer, git base choice, the worker against
   a real temporary repo); `npx tsc -p .` type-checks; `orca plugin check .` validates.
-- Delete `node_modules` before installing from this folder: Orca counts every file in the folder.
+- `node_modules` and `.orca` (type files from `orca plugin types`) are for development only and are
+  not in git. Install the plugin from a fresh clone that has neither.
+
+## License
+
+[MIT](LICENSE). The bundled markdown-it and its dependencies keep their own licenses, which are
+reproduced in [vendor/THIRD_PARTY_LICENSES.md](vendor/THIRD_PARTY_LICENSES.md).

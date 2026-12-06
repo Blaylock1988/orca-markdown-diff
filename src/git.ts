@@ -3,7 +3,7 @@
 // base, plus uncommitted and untracked files in the working tree.
 
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { lstat, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export type FileStatus = 'added' | 'deleted' | 'modified' | 'renamed'
@@ -66,9 +66,10 @@ export async function baseCandidates(cwd: string, branch: string | null): Promis
 export async function resolveBase(cwd: string, branch: string | null): Promise<Base> {
   let best: Base | null = null
   for (const ref of await baseCandidates(cwd, branch)) {
-    const mergeBase = await tryGit(cwd, ['merge-base', 'HEAD', ref])
+    // `--end-of-options`: a ref read from git config can never be taken for an option.
+    const mergeBase = await tryGit(cwd, ['merge-base', '--end-of-options', 'HEAD', ref])
     if (!mergeBase) continue
-    const ahead = Number(await tryGit(cwd, ['rev-list', '--count', `${mergeBase}..HEAD`]))
+    const ahead = Number(await tryGit(cwd, ['rev-list', '--count', '--end-of-options', `${mergeBase}..HEAD`]))
     if (!best || ahead < best.ahead) {
       best = { ref, mergeBase, ahead, reason: 'nearest base branch' }
     }
@@ -80,7 +81,7 @@ export async function resolveBase(cwd: string, branch: string | null): Promise<B
 
 /** Markdown files that differ between the merge-base and the working tree. */
 export async function changedMarkdownFiles(cwd: string, mergeBase: string): Promise<ChangedFile[]> {
-  const tracked = await git(cwd, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', mergeBase, '--'])
+  const tracked = await git(cwd, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', '--end-of-options', mergeBase, '--'])
   const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])
   const newFiles = untracked.split('\0').filter(Boolean).map((path): ChangedFile => ({ path, oldPath: null, status: 'added' }))
   return [...parseNameStatus(tracked), ...newFiles]
@@ -105,10 +106,32 @@ export function parseNameStatus(output: string): ChangedFile[] {
   return files
 }
 
-/** The file's text at the merge-base and in the working tree ('' when it does not exist there). */
-export async function fileVersions(cwd: string, mergeBase: string, file: ChangedFile): Promise<{ before: string; after: string }> {
+export type FileVersions = {
+  before: string
+  after: string
+  /** Set when the working file was left unread, with the reason to show. */
+  note?: string
+}
+
+/** True when `path` is an existing folder. */
+export async function folderExists(path: string): Promise<boolean> {
+  return stat(path).then((s) => s.isDirectory(), () => false)
+}
+
+/**
+ * The file's text at the merge-base and in the working tree ('' when it does not exist there).
+ * A symbolic link in the working tree is not followed: it could point at a file outside the
+ * workspace.
+ */
+export async function fileVersions(cwd: string, mergeBase: string, file: ChangedFile): Promise<FileVersions> {
   const before =
-    file.status === 'added' ? '' : await git(cwd, ['show', `${mergeBase}:${file.oldPath ?? file.path}`]).catch(() => '')
-  const after = file.status === 'deleted' ? '' : await readFile(join(cwd, file.path), 'utf8').catch(() => '')
-  return { before, after }
+    file.status === 'added'
+      ? ''
+      : await git(cwd, ['show', '--end-of-options', `${mergeBase}:${file.oldPath ?? file.path}`]).catch(() => '')
+  if (file.status === 'deleted') return { before, after: '' }
+  const full = join(cwd, file.path)
+  if ((await lstat(full).catch(() => null))?.isSymbolicLink()) {
+    return { before, after: '', note: `${file.path} is a symbolic link, so its target is not shown.` }
+  }
+  return { before, after: await readFile(full, 'utf8').catch(() => '') }
 }

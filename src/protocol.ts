@@ -30,6 +30,8 @@ export type FileResult = {
   hunks: Hunk[]
   /** Unchanged sections were left out to keep the answer under Orca's size limit. */
   trimmed: boolean
+  /** Shown instead of the diff when the working file was left unread (a symbolic link). */
+  note?: string
 }
 
 declare module 'orca' {

@@ -2,7 +2,9 @@
 // the panel shows passes through here. It rebuilds each allowed tag from its parsed name and
 // attributes, so nothing it does not understand reaches the panel.
 
-const ALLOWED_TAGS = new Set([
+import { escapeHtml } from './escape.ts'
+
+const ALLOWED_TAGS =new Set([
   'a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'center', 'code', 'dd', 'del', 'details',
   'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'ins', 'kbd', 'li',
   'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub',
@@ -29,7 +31,14 @@ const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/y
 const DECLARATION = /<[!?][^>]*>?/y
 
-export function sanitizeHtml(html: string): string {
+/** The plugin's own marks (`mdd-del`, `mdd-block mdd-added`...): the only classes ever allowed. */
+const PLUGIN_CLASS = /^mdd-[a-z-]+(?: mdd-[a-z-]+)*$/
+
+/**
+ * `ownClasses` is for the second pass over finished diff output, which carries the plugin's own
+ * `class="mdd-..."` marks. Raw Markdown is sanitized without it, so a file cannot claim them.
+ */
+export function sanitizeHtml(html: string, ownClasses = false): string {
   let out = ''
   let at = 0
   while (at < html.length) {
@@ -70,14 +79,9 @@ export function sanitizeHtml(html: string): string {
       continue
     }
     if (!ALLOWED_TAGS.has(name)) continue
-    out += closing ? `</${name}>` : `<${name}${keptAttributes(name, parseAttributes(tag[3]))}>`
+    out += closing ? `</${name}>` : `<${name}${keptAttributes(name, parseAttributes(tag[3]), ownClasses)}>`
   }
   return out
-}
-
-/** Escapes `<`, `>` and `"` in plain text, for labels built from attribute values. */
-export function escapeText(text: string): string {
-  return text.replace(/&(?![#a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function escapeStray(text: string): string {
@@ -99,15 +103,17 @@ function parseAttributes(source: string): Map<string, string> {
   return attributes
 }
 
-function keptAttributes(tag: string, attributes: Map<string, string>): string {
-  const allowed = [...ALLOWED_ATTRIBUTES['*'], ...(ALLOWED_ATTRIBUTES[tag] ?? [])]
+function keptAttributes(tag: string, attributes: Map<string, string>, ownClasses: boolean): string {
+  const allowed = [...ALLOWED_ATTRIBUTES['*'], ...(ALLOWED_ATTRIBUTES[tag] ?? []), ...(ownClasses ? ['class'] : [])]
   let out = ''
   for (const name of allowed) {
     const value = attributes.get(name)
     if (value === undefined) continue
     if (name === 'href' && !isSafeUrl(value)) continue
     if (name === 'style' && !/^\s*text-align\s*:\s*(left|right|center)\s*;?\s*$/i.test(value)) continue
-    out += ` ${name}="${value.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`
+    if (name === 'class' && !PLUGIN_CLASS.test(value)) continue
+    // `>` is escaped too: the word diff finds tag ends by the next `>`.
+    out += ` ${name}="${escapeHtml(value, true)}"`
   }
   return out
 }
@@ -127,5 +133,5 @@ export function isSafeUrl(value: string): boolean {
 /** Images never load in the panel (no network, no file access): show their alt text instead. */
 function imagePlaceholder(attributes: Map<string, string>): string {
   const alt = attributes.get('alt')?.trim()
-  return `<span class="mdd-img">[image${alt ? `: ${escapeText(alt)}` : ''}]</span>`
+  return `<span class="mdd-img">[image${alt ? `: ${escapeHtml(alt, true)}` : ''}]</span>`
 }
