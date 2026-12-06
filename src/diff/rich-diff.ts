@@ -5,7 +5,7 @@
 
 import { diffSequences, wordSimilarity, type DiffOp } from './sequence.ts'
 import { diffHtml } from './html-diff.ts'
-import { parseDocument, renderInline, renderTokens, type Block, type Token } from '../render/markdown.ts'
+import { diagramPlaceholder, isMermaid, parseDocument, renderInline, renderTokens, type Block, type Token } from '../render/markdown.ts'
 import { escapeHtml } from '../render/escape.ts'
 import { sanitizeHtml } from '../render/sanitize.ts'
 
@@ -68,7 +68,7 @@ function forEachPairing<T extends { source: string }>(
 }
 
 function blockSimilarity(a: Block, b: Block): number {
-  if (a.kind !== b.kind || isCommentOnly(a) !== isCommentOnly(b)) return 0
+  if (a.kind !== b.kind || isCommentOnly(a) !== isCommentOnly(b) || isDiagram(a) !== isDiagram(b)) return 0
   if (a.kind === 'table') return tableSimilarity(tableRows(a.tokens), tableRows(b.tokens))
   return wordSimilarity(a.source, b.source)
 }
@@ -102,8 +102,19 @@ function modifiedBlock(before: Block, after: Block, ctx: Ctx): string {
   if (isCommentOnly(after)) return commentChip(before, 'removed') + commentChip(after, 'added')
   if (after.kind === 'table') return tableDiff(before, after, ctx)
   if (after.kind === 'bullet_list' || after.kind === 'ordered_list') return listDiff(before, after, ctx)
+  if (isDiagram(after)) return `<div class="mdd-block mdd-modified">${diagramDiff(before.tokens[0].content, after.tokens[0].content)}</div>`
   const html = diffHtml(renderTokens(before.tokens, ctx.oldEnv), renderTokens(after.tokens, ctx.newEnv))
   return `<div class="mdd-block mdd-modified">${html}</div>`
+}
+
+// Mermaid diagrams: the panel draws both versions side by side; the source carries word marks.
+
+function isDiagram(block: Block): boolean {
+  return block.tokens.length === 1 && isMermaid(block.tokens[0])
+}
+
+function diagramDiff(oldSource: string, newSource: string): string {
+  return diagramPlaceholder(newSource, diffHtml(escapeHtml(oldSource), escapeHtml(newSource)), oldSource)
 }
 
 // HTML comments are invisible when rendered; show changed ones so no change goes unseen.

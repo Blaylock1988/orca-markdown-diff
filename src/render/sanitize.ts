@@ -31,6 +31,12 @@ const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/y
 const DECLARATION = /<[!?][^>]*>?/y
 
+/** The plugin's own data on its placeholders: images (`span`) and Mermaid diagrams (`div`). */
+const OWN_DATA: Record<string, readonly string[]> = {
+  span: ['data-src', 'data-width'],
+  div: ['data-mermaid', 'data-mermaid-old']
+}
+
 /** The plugin's own marks (`mdd-del`, `mdd-block mdd-added`...): the only classes ever allowed. */
 const PLUGIN_CLASS = /^mdd-[a-z-]+(?: mdd-[a-z-]+)*$/
 
@@ -104,7 +110,7 @@ function parseAttributes(source: string): Map<string, string> {
 }
 
 function keptAttributes(tag: string, attributes: Map<string, string>, ownClasses: boolean): string {
-  const own = ownClasses ? ['class', ...(tag === 'span' ? ['data-src', 'data-width'] : [])] : []
+  const own = ownClasses ? ['class', ...(OWN_DATA[tag] ?? [])] : []
   const allowed = [...ALLOWED_ATTRIBUTES['*'], ...(ALLOWED_ATTRIBUTES[tag] ?? []), ...own]
   let out = ''
   for (const name of allowed) {

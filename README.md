@@ -28,6 +28,10 @@ the way its readers will see it, before anything is pushed.
 - **Images.** Pictures stored in the repository show in the page. An added picture gets a green
   frame and a removed one red; a picture whose file changed shows before and after side by side.
   A changed alt text is marked word by word.
+- **Mermaid diagrams.** A `` ```mermaid `` block is drawn as a diagram, as on GitHub. An added
+  diagram gets a green frame and a removed one red; a changed diagram shows before and after side
+  by side. **Show source** reveals the Mermaid text, with changed words marked. A diagram with a
+  mistake shows its source and Mermaid's error instead.
 - **Three views.** **Changes** shows the changed parts with one section of context (click "Show N
   unchanged sections" for more), **Whole file** shows everything, and **Lines** shows the raw
   Markdown diff.
@@ -52,6 +56,11 @@ the way its readers will see it, before anything is pushed.
 <p align="center">
   <img src="docs/assets/screenshot-images.png" width="624" alt="The panel showing a chart whose image file changed, side by side with before and after captions, a removed zone map in a red frame above the new one in a green frame, a web badge left as a link, and a missing image noted as not found"><br>
   <sub>Images: a changed chart before and after, a replaced map, a web badge and a missing file.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/screenshot-diagrams.png" width="624" alt="The panel showing a Mermaid flowchart that changed, before and after side by side with its source open and the added step marked green, an added sequence diagram in a green frame, and an added diagram with a syntax error showing Mermaid's error message and its source"><br>
+  <sub>Diagrams: a changed flowchart with its source open, an added sequence diagram, and one with a mistake.</sub>
 </p>
 
 The screenshots use a made-up sample project in Orca's dark theme.
@@ -128,6 +137,14 @@ the plugin cannot use it.
   reloads by itself. After you replace an image on disk without editing the Markdown file, press
   **Refresh** to see the new one.
 - Links to web pages open in your browser after Orca asks; links inside the page do nothing.
+- Diagrams are pictures: their links and click actions do nothing. Mindmap and architecture
+  diagrams and math in labels (`$$...$$`) are left out of the bundled Mermaid to keep the plugin
+  small; they show Mermaid's error and their source. A diagram's own theme, font and HTML-label
+  settings are ignored, so it stays readable in Orca's theme.
+- Diagrams draw as you scroll to them (the first 3 on the page at once). A page draws at most 20
+  (a changed diagram counts twice), each from up to 20,000 characters of source; past that it
+  shows "Not drawn" and the source.
+- A changed diagram inside a list or a quote shows only its new version, with the source marked.
 - Only workspaces on this computer (not SSH or other servers).
 - A Markdown file that is a symbolic link shows a short note instead of its target.
 - Very large files (about 900 KB of rendered page) leave out unchanged sections.
@@ -144,17 +161,27 @@ the plugin cannot use it.
   worker for it (`mdiff.image`, in chunks under Orca's 1 MiB answer limit) and draws it as a
   `data:` URI in an `<img>`, where SVG scripts do not run. `src/images.ts` resolves the path and
   reads the file from the base commit or the working tree.
+- Diagrams: a Mermaid block renders as a placeholder that carries its source
+  (`src/render/markdown.ts`). `src/panel/diagrams.ts` holds the settings, the page cap and the
+  cache; `src/panel/mermaid-frame.ts` runs `vendor/mermaid.js` in an `<iframe sandbox="allow-scripts">`
+  without `allow-same-origin`, so Mermaid cannot reach the panel, its `orca` object or the worker,
+  and has no network. Mermaid runs with `securityLevel: 'strict'` and SVG-text labels, and a
+  diagram cannot change those settings. The SVG comes back as text and is shown only as a base64
+  `data:` URI in an `<img>`, where scripts never run and nothing loads.
 - `src/git.ts` finds the base and the changed files; `src/render/` parses Markdown with
   markdown-it and sanitizes the HTML with an allowlist (raw HTML in Markdown never reaches the
   panel unchecked); `src/diff/` aligns blocks, table rows, list items and words.
-- markdown-it is bundled into `vendor/markdown-it.mjs` (`npm run vendor`), so nothing is
-  installed or downloaded at runtime. `npm install` is only for type-checking and rebuilding it.
+- markdown-it is bundled into `vendor/markdown-it.mjs` (`npm run vendor`) and Mermaid into
+  `vendor/mermaid.js` (`npm run vendor:mermaid`, which also rewrites its part of the license
+  file), so nothing is installed or downloaded at runtime. `npm install` is only for
+  type-checking and rebuilding them.
 - `orca plugin test .` runs the tests (diff logic, sanitizer, git base choice, the worker against
-  a real temporary repo); `npx tsc -p .` type-checks; `orca plugin check .` validates.
+  a real temporary repo, diagram settings, cap and sandbox script);
+  `npx tsc -p .` type-checks; `orca plugin check .` validates.
 - `node_modules` and `.orca` (type files from `orca plugin types`) are for development only and are
   not in git. Install the plugin from a fresh clone that has neither.
 
 ## License
 
-[MIT](LICENSE). The bundled markdown-it and its dependencies keep their own licenses, which are
-reproduced in [vendor/THIRD_PARTY_LICENSES.md](vendor/THIRD_PARTY_LICENSES.md).
+[MIT](LICENSE). The bundled markdown-it, Mermaid and their dependencies keep their own licenses,
+which are reproduced in [vendor/THIRD_PARTY_LICENSES.md](vendor/THIRD_PARTY_LICENSES.md).
