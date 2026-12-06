@@ -16,7 +16,7 @@ like the finished page, removed text is red and struck through, added text is gr
     an amber bar, an added row is green, a removed row red. Line breaks (`<br>`) in cells work.
   - Added sections are washed green, removed sections red.
   - Hidden HTML comments (like the `<!--TagName  -->` markers in the MES wiki) are invisible on the
-    page, so a changed one is shown as a small "hidden comment: ..." line.
+    page, so a changed one is shown as a small grey "Not shown on the page: <!--...-->" line.
   - **Changes** shows only the changed parts with one section of context around each; click a
     "Show N unchanged sections" bar to open it. **Whole file** shows everything.
 - **Lines** view: the plain line-by-line diff, for when you want to see the raw Markdown.

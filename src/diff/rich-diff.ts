@@ -112,9 +112,11 @@ function isCommentOnly(block: Block): boolean {
   return block.kind === 'html_block' && /^\s*(<!--[\s\S]*?-->\s*)+$/.test(block.tokens[0].content)
 }
 
+const COMMENT_TIP = 'HTML comment: invisible on the rendered page, shown here because this change touched it.'
+
 function commentChip(block: Block, change: 'added' | 'removed'): string {
-  const text = block.tokens[0].content.replace(/<!--|-->/g, ' ').replace(/\s+/g, ' ').trim()
-  return `<div class="mdd-comment mdd-${change}">hidden comment: ${escapeHtml(text, true)}</div>`
+  const source = block.tokens[0].content.replace(/\s+/g, ' ').trim()
+  return `<div class="mdd-comment mdd-${change}" title="${COMMENT_TIP}">Not shown on the page: <code>${escapeHtml(source, true)}</code></div>`
 }
 
 // Tables
