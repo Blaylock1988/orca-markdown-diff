@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Markdown Diff">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#141b31"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="256" cy="256" r="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2ea043" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#2ea043" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3fb950"/>
+      <stop offset="1" stop-color="#1a7f37"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.1" fill="#ffffff" fill-opacity="0.05"/>
+    </pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <rect x="0.75" y="0.75" width="510.5" height="510.5" rx="111" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1.5"/>
+  <path d="M132 84 H316 L380 148 V412 a16 16 0 0 1 -16 16 H132 a16 16 0 0 1 -16 -16 V100 a16 16 0 0 1 16 -16 Z" fill="#f0f3f6"/>
+  <path d="M316 84 V132 a16 16 0 0 0 16 16 H380 Z" fill="#c9d1d9"/>
+  <rect x="156" y="136" width="124" height="24" rx="12" fill="#424a53"/>
+  <rect x="140" y="190" width="216" height="52" rx="10" fill="#ffd8d3"/>
+  <rect x="140" y="190" width="9" height="52" fill="#cf222e"/>
+  <rect x="166" y="208" width="150" height="16" rx="8" fill="#cf222e" opacity="0.8"/>
+  <rect x="140" y="256" width="216" height="52" rx="10" fill="#c8f0d1"/>
+  <rect x="140" y="256" width="9" height="52" fill="#1a7f37"/>
+  <rect x="166" y="274" width="172" height="16" rx="8" fill="#1a7f37" opacity="0.85"/>
+  <rect x="156" y="334" width="168" height="14" rx="7" fill="#8c959f"/>
+  <rect x="156" y="366" width="120" height="14" rx="7" fill="#8c959f"/>
+  <g>
+    <circle cx="380" cy="392" r="70" fill="url(#badge)"/>
+    <rect x="355.7692307692308" y="359.6923076923077" width="48.46153846153847" height="10.76923076923077" rx="5.384615384615385" fill="#fff"/>
+    <rect x="374.61538461538464" y="340.8461538461538" width="10.76923076923077" height="48.46153846153847" rx="5.384615384615385" fill="#fff"/>
+    <rect x="355.7692307692308" y="410.84615384615387" width="48.46153846153847" height="10.76923076923077" rx="5.384615384615385" fill="#fff"/>
+  </g>
+</svg>

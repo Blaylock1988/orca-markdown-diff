@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 - 2026-12-05
+
+- Adds a plugin icon, shown beside the plugin's name in Orca.
+- Adds a banner, new screenshots on sample content, and a social preview image for the
+  repository page. The README is reorganized around them.
+
 ## 0.1.1 - 2026-12-05
 
 - Labels changed HTML comments "Not shown on the page: `<!--Tags-->`" (was "hidden comment: Tags"), in
