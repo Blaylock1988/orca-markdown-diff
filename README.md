@@ -124,6 +124,9 @@ the plugin cannot use it.
   alt text only. A missing file shows "image not found".
 - A changed image shows only in a Markdown file that also changed: the file list holds changed
   Markdown files only.
+- Images already shown stay as they are while you look at the same file, even when the panel
+  reloads by itself. After you replace an image on disk without editing the Markdown file, press
+  **Refresh** to see the new one.
 - Links to web pages open in your browser after Orca asks; links inside the page do nothing.
 - Only workspaces on this computer (not SSH or other servers).
 - A Markdown file that is a symbolic link shows a short note instead of its target.

@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Runs the worker against a real temporary git repository, with a stand-in Orca host.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { test as nodeTest } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -78,16 +79,26 @@ test('says so when the workspace folder is gone, not that git is missing', async
   await worker.deactivate()
 })
 
-test('does not follow a symbolic link to show a file outside the workspace', async () => {
+/** Windows creates file symbolic links only with a privilege (Developer Mode or admin). */
+function canSymlink(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), 'mdiff-link-'))
+  try {
+    writeFileSync(join(dir, 'target'), '')
+    symlinkSync(join(dir, 'target'), join(dir, 'link'), 'file')
+    return true
+  } catch {
+    return false
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+nodeTest('does not follow a symbolic link to show a file outside the workspace', { skip: canSymlink() ? false : 'this system needs a privilege to create symbolic links' }, async () => {
   const dir = makeRepo()
   const outside = join(dir, '..', `mdiff-outside-${process.pid}.md`)
   try {
     writeFileSync(outside, 'Private text.\n')
-    try {
-      symlinkSync(outside, join(dir, 'Link.md'), 'file')
-    } catch {
-      return // creating symbolic links needs a privilege on some systems
-    }
+    symlinkSync(outside, join(dir, 'Link.md'), 'file')
     const worker = await mountWorker(main, { host: hostFor(dir) })
     const link = await worker.request('mdiff.file', { path: 'Link.md' })
     assert.match(link.note ?? '', /symbolic link/)
