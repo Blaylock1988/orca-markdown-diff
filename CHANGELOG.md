@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.1.0 - 2026-12-05
+
+First release.
+
+- Adds a right-sidebar panel that shows a workspace's changed Markdown files as a rendered diff,
+  like GitHub's rich diff: headings, tables, lists and code look like the finished page, removed
+  text is red and struck through, added text is green.
+- Compares tables row by row and cell by cell, and shows changed hidden HTML comments as a small
+  note.
+- Offers a **Changes** view (changed parts with context), a **Whole file** view and a plain
+  line-by-line **Lines** view.
+- Follows the open workspace, or any workspace you pick. Works before anything is pushed, because
+  it reads git locally.
+- Fixes from the first code review:
+  - adds the MIT license and third-party license notices;
+  - escapes more characters in the page's HTML and sanitizes finished diff text again;
+  - checks that the workspace folder exists before running git;
+  - pairs tables by best row similarity, so tables with every row changed keep their cell marks;
+  - does not follow symbolic links;
+  - ignores out-of-date file answers in the panel;
+  - runs at most 8 git commands at once;
+  - guards git refs against being read as options.

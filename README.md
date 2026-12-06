@@ -30,21 +30,30 @@ rendered outside Orca, because Orca only switches theme for a screenshot while i
 
 ## Install
 
-Plugins that run code need your approval once. Clone the repository, then install from a terminal in
-Orca. Use a fresh clone: do not run `npm install` in it first, because Orca counts every file in the
-folder.
+From a terminal in Orca:
+
+```
+orca plugin install Blaylock1988/orca-markdown-diff
+```
+
+This installs the newest release tag (`vX.Y.Z`) from GitHub. To pin a version, add it:
+`orca plugin install Blaylock1988/orca-markdown-diff@v0.1.0`.
+
+The plugin runs its own code, so Orca asks you to approve the access it lists (run its own code on
+this computer, read your workspace list, keep its own small storage) and prints the same command
+with `--approve <fingerprint>`. Run that to install. Then open the **Markdown Diff** panel (the
+page icon) in the right sidebar.
+
+A change to the plugin's files or access gives a new fingerprint, so approve again after
+updating it.
+
+To work on the plugin, clone the repository and install from the folder instead. Use a fresh
+clone: do not run `npm install` in it first, because Orca counts every file in the folder.
 
 ```
 git clone https://github.com/Blaylock1988/orca-markdown-diff
 orca plugin install <folder you cloned to>
 ```
-
-Orca lists what the plugin may do (run its own code on this computer, read your workspace list,
-keep its own small storage) and prints the same command with `--approve <fingerprint>`. Run that
-to install. Then open the **Markdown Diff** panel (the page icon) in the right sidebar.
-
-A change to the plugin's files or access gives a new fingerprint, so approve again after
-updating it.
 
 **What it touches:** the plugin's worker runs `git` and reads the Markdown files of the local Orca
 workspaces on this computer (any workspace in your list, not only the open one). It sends nothing
