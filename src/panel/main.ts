@@ -238,7 +238,9 @@ function drawPicture(el: HTMLElement, picture: Picture): void {
 let diagrams: DiagramCache | null = null
 const diagramPlans = new WeakMap<HTMLElement, Plan>()
 
-const currentTheme = (): Theme => (document.documentElement.classList.contains('light') ? 'light' : 'dark')
+/** Orca's theme: the class on <html> at load, then what each `theme` event says. */
+let orcaTheme: Theme = document.documentElement.classList.contains('light') ? 'light' : 'dark'
+const currentTheme = (): Theme => orcaTheme
 
 function placeDiagrams(): void {
   const placeholders = [...content.querySelectorAll<HTMLElement>('.mdd-diagram')]
@@ -413,7 +415,10 @@ orca.on('workspace.changed', () => {
   if (!state.pinnedId) void refresh()
 })
 // Diagrams are drawn for the theme in use: draw them again in the new one.
-orca.on('theme', () => content.querySelectorAll<HTMLElement>('.mdd-diagram').forEach((el, i) => showDiagram(el, i < EAGER_DIAGRAMS)))
+orca.on('theme', ({ colorScheme }) => {
+  orcaTheme = colorScheme === 'light' ? 'light' : 'dark'
+  content.querySelectorAll<HTMLElement>('.mdd-diagram').forEach((el, i) => showDiagram(el, i < EAGER_DIAGRAMS))
+})
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void refresh()
 })

@@ -103,11 +103,32 @@ function modifiedBlock(before: Block, after: Block, ctx: Ctx): string {
   if (after.kind === 'table') return tableDiff(before, after, ctx)
   if (after.kind === 'bullet_list' || after.kind === 'ordered_list') return listDiff(before, after, ctx)
   if (isDiagram(after)) return `<div class="mdd-block mdd-modified">${diagramDiff(before.tokens[0].content, after.tokens[0].content)}</div>`
-  const html = diffHtml(renderTokens(before.tokens, ctx.oldEnv), renderTokens(after.tokens, ctx.newEnv))
-  return `<div class="mdd-block mdd-modified">${html}</div>`
+  return `<div class="mdd-block mdd-modified">${diffTokens(before.tokens, after.tokens, ctx)}</div>`
+}
+
+/** Word diff of two renderings; Mermaid diagrams inside them (in a list item, a quote) pair up. */
+function diffTokens(before: Token[], after: Token[], ctx: Ctx): string {
+  return withOldDiagrams(diffHtml(renderTokens(before, ctx.oldEnv), renderTokens(after, ctx.newEnv)), before, after)
 }
 
 // Mermaid diagrams: the panel draws both versions side by side; the source carries word marks.
+
+const PLACEHOLDER = /<div class="mdd-diagram" data-mermaid="[^"]*"/g
+
+/**
+ * The word diff keeps only the new version's diagram placeholders. When both versions hold the
+ * same number of diagrams, each changed one gets its old source, so it draws before and after.
+ */
+function withOldDiagrams(html: string, before: Token[], after: Token[]): string {
+  const old = before.filter(isMermaid).map((t) => t.content)
+  const now = after.filter(isMermaid).map((t) => t.content)
+  if (!old.length || old.length !== now.length || (html.match(PLACEHOLDER) ?? []).length !== now.length) return html
+  let i = 0
+  return html.replace(PLACEHOLDER, (tag) => {
+    const n = i++
+    return old[n] === now[n] ? tag : `${tag} data-mermaid-old="${escapeHtml(old[n])}"`
+  })
+}
 
 function isDiagram(block: Block): boolean {
   return block.tokens.length === 1 && isMermaid(block.tokens[0])
@@ -245,7 +266,7 @@ function listDiff(before: Block, after: Block, ctx: Ctx): string {
     (op) => {
       if (op.kind === 'equal' && op.a.source === op.b.source) html += renderTokens(op.b.tokens, ctx.newEnv)
       else if (op.kind === 'equal')
-        html += markItem(diffHtml(renderTokens(op.a.tokens, ctx.oldEnv), renderTokens(op.b.tokens, ctx.newEnv)), 'changed')
+        html += markItem(diffTokens(op.a.tokens, op.b.tokens, ctx), 'changed')
       else if (op.kind === 'delete') html += markItem(renderTokens(op.a.tokens, ctx.oldEnv), 'removed')
       else html += markItem(renderTokens(op.b.tokens, ctx.newEnv), 'added')
     }

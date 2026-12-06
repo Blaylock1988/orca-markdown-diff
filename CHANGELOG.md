@@ -5,11 +5,13 @@
 - Draws `` ```mermaid `` blocks as diagrams in the rendered page, as GitHub does. Mermaid 12.3.0 is
   bundled with the plugin and loads only when a file has a diagram.
 - Frames an added diagram in green and a removed one red. A changed diagram shows before and after
-  side by side. **Show source** under each diagram reveals the Mermaid text, with changed words
-  marked. A diagram with a mistake shows Mermaid's error and its source.
+  side by side, also inside a list item or a quote. **Show source** under each diagram reveals the
+  Mermaid text, with changed words marked. A diagram with a mistake shows Mermaid's error and its
+  source.
 - Draws diagrams for Orca's dark or light theme, and again when the theme changes. Draws them as
   you scroll to them, keeps each one drawn, and draws at most 20 per page, each from up to 20,000
-  characters of source; past that the page says "Not drawn" and shows the source.
+  characters of source; past that the page says "Not drawn" and shows the source. If Mermaid fails
+  to load, the waiting diagrams say so at once, and the next look tries again.
 - Runs Mermaid in a sandboxed frame that cannot reach Orca or the network, with Mermaid's strict
   security level and plain SVG text labels. A diagram cannot change those settings. The finished
   diagram is shown only as an image, where nothing in it can run.

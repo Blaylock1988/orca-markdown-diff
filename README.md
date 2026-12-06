@@ -144,7 +144,6 @@ the plugin cannot use it.
 - Diagrams draw as you scroll to them (the first 3 on the page at once). A page draws at most 20
   (a changed diagram counts twice), each from up to 20,000 characters of source; past that it
   shows "Not drawn" and the source.
-- A changed diagram inside a list or a quote shows only its new version, with the source marked.
 - Only workspaces on this computer (not SSH or other servers).
 - A Markdown file that is a symbolic link shows a short note instead of its target.
 - Very large files (about 900 KB of rendered page) leave out unchanged sections.

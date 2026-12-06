@@ -6,7 +6,11 @@ when there is no tag. A release is a tag on `main`. This plugin is not in any Or
 
 1. Branch off `main`.
 2. Set the same new version in `orca-plugin.json` and `package.json`.
-3. Run `orca plugin check .` and `orca plugin test .`; both must pass.
+3. Run `orca plugin check .` and `orca plugin test .`; both must pass. After a Mermaid upgrade
+   (`npm run vendor:mermaid`), also check in Orca that a diagram's `%%{init}%%` cannot override
+   `securityLevel` or `htmlLabels`: a flowchart with
+   `%%{init: {"securityLevel": "loose", "flowchart": {"htmlLabels": true}}}%%` and a label
+   `A["<b>x</b>"]` must show the `<b>` tags as text.
 4. Add a dated entry to `CHANGELOG.md`.
 5. Open a pull request and merge it into `main`.
 6. Update your checkout, then tag `main` and push the tag:

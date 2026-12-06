@@ -5,6 +5,7 @@ import { assert, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { richDiff } from './diff/rich-diff.ts'
+import { drawQueue, type Sandbox } from './panel/mermaid-frame.ts'
 import {
   DiagramCache,
   LOCKED_KEYS,
@@ -234,4 +235,90 @@ test('a file cannot claim a diagram placeholder with raw HTML or a NUL', () => {
 test('a diagram inside a list item is a placeholder too', () => {
   const [html] = changed('', '- Step one\n\n  ```mermaid\n  flowchart LR\n    A --> B\n  ```\n')
   assert.match(html, /<li>[\s\S]*<div class="mdd-diagram" data-mermaid="flowchart LR\n  A --&gt; B\n">/)
+})
+
+test('a changed diagram inside a list item or a quote draws before and after', () => {
+  const item = (body: string) => '- Step one\n\n  ```mermaid\n  ' + body.replace(/\n/g, '\n  ') + '\n  ```\n- Step two\n'
+  const quote = (body: string) => '> Note\n>\n> ```mermaid\n> ' + body.replace(/\n/g, '\n> ') + '\n> ```\n'
+  for (const wrap of [item, quote]) {
+    const [html] = changed(wrap(FLOW), wrap(FLOW2))
+    const [plan] = planDiagrams(placeholders(html))
+    assert.equal(plan.change, 'changed')
+    assert.deepEqual(plan.sources, [FLOW + '\n', FLOW2 + '\n'])
+    assert.match(html, /<ins class="mdd-ins">[^<]*T\[Test\]/)
+  }
+  // An unchanged diagram next to a changed sentence stays a single drawing.
+  const [same] = changed(item(FLOW).replace('Step one', 'Step 1'), item(FLOW))
+  assert.deepEqual(planDiagrams(placeholders(same))[0].sources, [FLOW + '\n'])
+})
+
+test('a failed load or a hung frame is not kept, a parse error is', async () => {
+  const answers: Drawn[] = [
+    { ok: false, error: 'Mermaid did not load', retry: true },
+    { ok: false, error: 'Mermaid took too long to draw this diagram', retry: true },
+    { ok: true, svg: SVG }
+  ]
+  let calls = 0
+  const cache = new DiagramCache(async () => answers[calls++])
+  assert.equal((await cache.side('a', 'dark')).kind, 'error')
+  assert.equal(cache.ready('a', 'dark'), undefined)
+  assert.equal((await cache.side('a', 'dark')).kind, 'error')
+  assert.equal((await cache.side('a', 'dark')).kind, 'svg')
+  assert.equal(calls, 3)
+  // A frame that throws is not kept either.
+  let thrown = 0
+  const throwing = new DiagramCache(async () => {
+    thrown++
+    throw new Error('gone')
+  })
+  await throwing.side('a', 'dark')
+  await throwing.side('a', 'dark')
+  assert.equal(thrown, 2)
+  // A diagram with a mistake gives the same error every time: drawn once.
+  let parsed = 0
+  const broken = new DiagramCache(async (): Promise<Drawn> => (parsed++, { ok: false, error: 'Parse error on line 1' }))
+  await broken.side('a', 'dark')
+  await broken.side('a', 'dark')
+  assert.equal(parsed, 1)
+  assert.equal(broken.ready('a', 'dark')?.kind, 'error')
+})
+
+/** A stand-in frame that records what the queue does with it. */
+function fakeSandbox(log: string[], ready: Promise<void>, answer: (source: string) => Drawn): Sandbox {
+  const n = log.filter((l) => l === 'open').length
+  log.push('open')
+  return {
+    ready,
+    draw: async (source) => (log.push(`draw ${n} ${source}`), answer(source)),
+    close: () => void log.push(`close ${n}`)
+  }
+}
+
+test('when Mermaid fails to load, the waiting diagrams fail at once and a later one retries', async () => {
+  const log: string[] = []
+  let fail = true
+  const draw = drawQueue(() =>
+    fakeSandbox(log, fail ? Promise.reject(new Error('Mermaid did not load')) : Promise.resolve(), () => ({ ok: true, svg: SVG }))
+  )
+  const config = mermaidConfig('dark')
+  const first = await Promise.all(['a', 'b', 'c'].map((s) => draw(s, config)))
+  assert.deepEqual(first, Array(3).fill({ ok: false, error: 'Mermaid did not load', retry: true }))
+  assert.deepEqual(log, ['open', 'close 0'])
+  // The queue emptied: the next diagram tries a fresh frame.
+  fail = false
+  assert.deepEqual(await draw('d', config), { ok: true, svg: SVG })
+  assert.deepEqual(log, ['open', 'close 0', 'open', 'draw 1 d'])
+})
+
+test('a hung frame is closed and the next diagram gets a fresh one', async () => {
+  const log: string[] = []
+  const draw = drawQueue(() =>
+    fakeSandbox(log, Promise.resolve(), (source) =>
+      source === 'slow' ? { ok: false, error: 'Mermaid took too long to draw this diagram', retry: true } : { ok: true, svg: SVG }
+    )
+  )
+  const config = mermaidConfig('light')
+  const answers = await Promise.all(['a', 'slow', 'b'].map((s) => draw(s, config)))
+  assert.deepEqual(answers.map((a) => a.ok), [true, false, true])
+  assert.deepEqual(log, ['open', 'draw 0 a', 'draw 0 slow', 'close 0', 'open', 'draw 1 b'])
 })

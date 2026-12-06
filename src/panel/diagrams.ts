@@ -53,8 +53,11 @@ export function mermaidConfig(theme: Theme) {
 
 export type MermaidConfig = ReturnType<typeof mermaidConfig>
 
-/** What the frame answers for one diagram. */
-export type Drawn = { ok: true; svg: string } | { ok: false; error: string }
+/**
+ * What the frame answers for one diagram. `retry` marks a failure that is not the diagram's
+ * fault (Mermaid did not load, or the frame hung): it is not kept, so a later draw tries again.
+ */
+export type Drawn = { ok: true; svg: string } | { ok: false; error: string; retry?: boolean }
 
 /** Draws one diagram's source in the sandboxed frame. */
 export type DrawFn = (source: string, config: MermaidConfig) => Promise<Drawn>
@@ -152,19 +155,27 @@ export class DiagramCache {
 
   side(source: string, theme: Theme): Promise<Side> {
     const key = `${theme}\n${source}`
-    let side = this.drawn.get(key)
-    if (!side) {
-      side = this.draw(source, mermaidConfig(theme)).then(sideOf, (error: unknown) => ({
-        kind: 'error' as const,
-        message: shortError(error instanceof Error ? error.message : String(error))
-      }))
-      void side.then((s) => this.done.set(key, s))
-      this.drawn.set(key, side)
-      while (this.drawn.size > this.limit) {
-        const oldest = this.drawn.keys().next().value as string
-        this.drawn.delete(oldest)
-        this.done.delete(oldest)
-      }
+    const known = this.drawn.get(key)
+    if (known) return known
+    const drawing = this.draw(source, mermaidConfig(theme)).then(
+      (drawn) => ({ side: sideOf(drawn), keep: drawn.ok || !drawn.retry }),
+      (error: unknown) => ({
+        side: { kind: 'error' as const, message: shortError(error instanceof Error ? error.message : String(error)) },
+        keep: false
+      })
+    )
+    const side: Promise<Side> = drawing.then(({ side: drawn, keep }) => {
+      // A parse error belongs to the source and stays; a failed load or a hung frame does not.
+      if (this.drawn.get(key) !== side) return drawn
+      if (keep) this.done.set(key, drawn)
+      else this.drawn.delete(key)
+      return drawn
+    })
+    this.drawn.set(key, side)
+    while (this.drawn.size > this.limit) {
+      const oldest = this.drawn.keys().next().value as string
+      this.drawn.delete(oldest)
+      this.done.delete(oldest)
     }
     return side
   }
