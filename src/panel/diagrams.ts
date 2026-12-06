@@ -74,41 +74,76 @@ export function diagramSources(el: Placeholder): string[] {
   return old !== undefined && old !== now ? [old, now] : [now]
 }
 
-/** One drawn side: the SVG as an image, or why it was not drawn. */
-export type Side = { kind: 'svg'; uri: string } | { kind: 'error'; message: string } | { kind: 'skipped'; message: string }
+/** A drawn SVG: its data URI and its own size in pixels (0 when the SVG did not say). */
+export type SvgImage = { uri: string; width: number; height: number }
 
-/** What to show in place of a placeholder. */
-export type Shown = { change: DiagramChange; sides: Side[] }
+/** One drawn side: the SVG as an image, or why it was not drawn. */
+export type Side = ({ kind: 'svg' } & SvgImage) | { kind: 'error'; message: string } | { kind: 'skipped'; message: string }
+
+/** What to show in place of a placeholder. `stacked` puts before above after. */
+export type Shown = { change: DiagramChange; sides: Side[]; stacked?: boolean }
 
 /**
  * The SVG as a data URI, sized from its viewBox so the <img> keeps its shape. Anything that is
  * not an SVG document is refused. Base64 keeps every character of the SVG out of the page's HTML.
  */
-export function svgDataUri(svg: string): string | null {
+export function svgImage(svg: string): SvgImage | null {
   if (svg.length > MAX_SVG || !/^\s*<svg[\s>]/.test(svg)) return null
-  const bytes = new TextEncoder().encode(sized(svg))
+  const { text, width, height } = sized(svg)
+  const bytes = new TextEncoder().encode(text)
   let binary = ''
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return `data:image/svg+xml;base64,${btoa(binary)}`
+  return { uri: `data:image/svg+xml;base64,${btoa(binary)}`, width, height }
 }
 
 /** Mermaid sizes its SVG `width="100%"` plus a max-width style; an image needs real pixels. */
-function sized(svg: string): string {
+function sized(svg: string): { text: string; width: number; height: number } {
   const open = /^\s*<svg\b[^>]*>/.exec(svg)?.[0] ?? ''
   const box = /\sviewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/.exec(open)
-  if (!box) return svg
+  if (!box) return { text: svg, width: 0, height: 0 }
+  const width = Math.ceil(Number(box[1]))
+  const height = Math.ceil(Number(box[2]))
   const tag = open
     .replace(/\s(width|height)="[^"]*"/g, '')
     .replace(/\sstyle="[^"]*"/, '')
-    .replace(/^(\s*<svg)/, `$1 width="${Math.ceil(Number(box[1]))}" height="${Math.ceil(Number(box[2]))}"`)
-  return tag + svg.slice(open.length)
+    .replace(/^(\s*<svg)/, `$1 width="${width}" height="${height}"`)
+  return { text: tag + svg.slice(open.length), width, height }
 }
 
 /** The drawn side of a frame answer. */
 export function sideOf(drawn: Drawn): Side {
   if (!drawn.ok) return { kind: 'error', message: shortError(drawn.error) }
-  const uri = svgDataUri(drawn.svg)
-  return uri ? { kind: 'svg', uri } : { kind: 'error', message: 'Mermaid did not return a picture' }
+  const image = svgImage(drawn.svg)
+  return image ? { kind: 'svg', ...image } : { kind: 'error', message: 'Mermaid did not return a picture' }
+}
+
+/** Space between the two sides of a pair, in pixels. */
+const PAIR_GAP = 8
+
+/**
+ * True when a changed diagram's before and after go one above the other: when either is wider
+ * than half of `available` (the panel's content width), side by side would shrink it unreadably.
+ * With no width known (0), a picture much wider than tall counts as wide.
+ */
+export function stackPair(sides: readonly Side[], available: number): boolean {
+  const half = (available - PAIR_GAP) / 2
+  return sides.some((s) => s.kind === 'svg' && (available > 0 ? s.width > half : s.height > 0 && s.width / s.height > 1.5))
+}
+
+/** Only a base64 SVG data URI, as `svgImage` makes, is ever put in an `src`. */
+const SAFE_URI = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/
+
+/**
+ * The full-size view of a diagram: the same data URI in an <img>, at its own size in a scrolling
+ * overlay. Returns null for anything that is not a base64 SVG data URI.
+ */
+export function zoomHtml(uri: string, alt: string): string | null {
+  if (!SAFE_URI.test(uri)) return null
+  return (
+    `<div class="mdd-zoom" role="dialog" aria-modal="true" aria-label="${escape(alt)}, full size">` +
+    `<button type="button" class="mdd-zoom-close">Close (Esc)</button>` +
+    `<div class="mdd-zoom-body"><img src="${uri}" alt="${escape(alt)}"></div></div>`
+  )
 }
 
 /** Mermaid's parse errors run to several lines; the first few say what and where. */
@@ -118,11 +153,20 @@ export function shortError(message: string): string {
   return text.length > 300 ? `${text.slice(0, 297)}…` : text || 'Mermaid could not draw this diagram'
 }
 
-/** The HTML drawn above the source block. Only `svgDataUri` output goes in an `src`. */
+/**
+ * The HTML drawn above the source block. Only `svgImage` output goes in an `src`. Each picture
+ * is a button, so a click or Enter opens it full size.
+ */
 export function shownHtml(shown: Shown): string {
   const side = (s: Side, change: DiagramChange, caption = '') => {
     const cap = caption ? `<span class="mdd-cap">${caption}</span>` : ''
-    if (s.kind === 'svg') return `<span class="mdd-dia mdd-pic-${change}"><img src="${s.uri}" alt="Mermaid diagram${caption ? `, ${caption}` : ''}">${cap}</span>`
+    if (s.kind === 'svg') {
+      const alt = `Mermaid diagram${caption ? `, ${caption}` : ''}`
+      return (
+        `<span class="mdd-dia mdd-pic-${change}"><button type="button" class="mdd-dia-zoom" title="Show full size">` +
+        `<img src="${s.uri}" alt="${alt}"></button>${cap}</span>`
+      )
+    }
     const text =
       s.kind === 'error'
         ? `Mermaid could not draw this diagram:<span class="mdd-dia-detail">${escape(s.message)}</span>`
@@ -130,7 +174,8 @@ export function shownHtml(shown: Shown): string {
     return `<span class="mdd-dia mdd-dia-note mdd-pic-${change}"><span class="mdd-dia-msg">${text}</span>${cap}</span>`
   }
   if (shown.sides.length === 2) {
-    return `<span class="mdd-pic-pair">${side(shown.sides[0], 'removed', 'before')}${side(shown.sides[1], 'added', 'after')}</span>`
+    const pair = shown.stacked ? 'mdd-pic-pair mdd-pic-stack' : 'mdd-pic-pair'
+    return `<span class="${pair}">${side(shown.sides[0], 'removed', 'before')}${side(shown.sides[1], 'added', 'after')}</span>`
   }
   return side(shown.sides[0], shown.change)
 }

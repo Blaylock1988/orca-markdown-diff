@@ -6,7 +6,7 @@ import type { Segment } from '../diff/rich-diff.ts'
 import { STYLES } from './styles.ts'
 import { escapeHtml as escape } from '../render/escape.ts'
 import { PageImages, imageChange, pictureHtml, type Picture } from './images.ts'
-import { DiagramCache, needsSource, planDiagrams, shownHtml, type Plan, type Side, type Theme } from './diagrams.ts'
+import { DiagramCache, needsSource, planDiagrams, shownHtml, stackPair, zoomHtml, type Plan, type Side, type Theme } from './diagrams.ts'
 import { mermaidFrame } from './mermaid-frame.ts'
 
 type View = 'rendered' | 'lines'
@@ -297,12 +297,53 @@ async function loadDiagram(el: HTMLElement): Promise<void> {
 }
 
 function drawDiagram(el: HTMLElement, plan: Plan, sides: Side[]): void {
-  const shown = { change: plan.change, sides }
-  const view = el.querySelector('.mdd-dia-view')
+  const view = el.querySelector<HTMLElement>('.mdd-dia-view')
+  const shown = { change: plan.change, sides, stacked: sides.length === 2 && stackPair(sides, view?.clientWidth ?? 0) }
   if (view) view.innerHTML = shownHtml(shown)
   el.classList.remove('mdd-dia-loading')
   if (needsSource(shown)) toggleSource(el, true)
 }
+
+// Full-size view: the same data URI in an <img>, in an overlay over the panel.
+
+let zoomReturn: HTMLElement | null = null
+
+function openZoom(button: HTMLElement): void {
+  const img = button.querySelector('img')
+  const html = img && zoomHtml(img.getAttribute('src') ?? '', img.alt)
+  if (!html) return
+  closeZoom()
+  zoomReturn = button
+  document.body.insertAdjacentHTML('beforeend', html)
+  document.querySelector<HTMLElement>('.mdd-zoom-close')?.focus()
+}
+
+function closeZoom(): void {
+  const zoom = document.querySelector('.mdd-zoom')
+  if (!zoom) return
+  zoom.remove()
+  if (zoomReturn?.isConnected) zoomReturn.focus()
+  zoomReturn = null
+}
+
+document.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('.mdd-zoom')) closeZoom()
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeZoom()
+  // Focus stays on the close button while the overlay is open.
+  else if (event.key === 'Tab' && document.querySelector('.mdd-zoom')) {
+    event.preventDefault()
+    document.querySelector<HTMLElement>('.mdd-zoom-close')?.focus()
+  }
+})
+
+// A changed diagram's pair stacks or sits side by side by the panel's width: redraw on resize.
+let resizeTimer = 0
+window.addEventListener('resize', () => {
+  window.clearTimeout(resizeTimer)
+  resizeTimer = window.setTimeout(() => content.querySelectorAll<HTMLElement>('.mdd-diagram:not(.mdd-dia-loading)').forEach((el) => showDiagram(el)), 150)
+})
 
 function toggleSource(el: HTMLElement, open = !el.classList.contains('mdd-dia-open')): void {
   el.classList.toggle('mdd-dia-open', open)
@@ -393,6 +434,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((b) =>
 
 content.addEventListener('click', (event) => {
   const target = event.target as HTMLElement
+  const zoom = target.closest<HTMLElement>('.mdd-dia-zoom')
+  if (zoom) return openZoom(zoom)
   const toggle = target.closest<HTMLElement>('.mdd-dia-toggle')
   const diagram = toggle?.closest<HTMLElement>('.mdd-diagram')
   if (diagram) return toggleSource(diagram)

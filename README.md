@@ -30,8 +30,9 @@ the way its readers will see it, before anything is pushed.
   A changed alt text is marked word by word.
 - **Mermaid diagrams.** A `` ```mermaid `` block is drawn as a diagram, as on GitHub. An added
   diagram gets a green frame and a removed one red; a changed diagram shows before and after side
-  by side. **Show source** reveals the Mermaid text, with changed words marked. A diagram with a
-  mistake shows its source and Mermaid's error instead.
+  by side, or before above after when either is too wide to read at half the panel. Click a
+  diagram to see it full size. **Show source** reveals the Mermaid text, with changed words
+  marked. A diagram with a mistake shows its source and Mermaid's error instead.
 - **Three views.** **Changes** shows the changed parts with one section of context (click "Show N
   unchanged sections" for more), **Whole file** shows everything, and **Lines** shows the raw
   Markdown diff.
@@ -59,8 +60,8 @@ the way its readers will see it, before anything is pushed.
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshot-diagrams.png" width="624" alt="The panel showing a Mermaid flowchart that changed, before and after side by side with its source open and the added step marked green, an added sequence diagram in a green frame, and an added diagram with a syntax error showing Mermaid's error message and its source"><br>
-  <sub>Diagrams: a changed flowchart with its source open, an added sequence diagram, and one with a mistake.</sub>
+  <img src="docs/assets/screenshot-diagrams.png" width="624" alt="The panel showing a wide Mermaid flowchart that changed, before in a red frame above after in a green frame, an added sequence diagram in a green frame, and an added diagram with a syntax error showing Mermaid's error message and its source"><br>
+  <sub>Diagrams: a wide changed flowchart stacked before above after, an added sequence diagram, and one with a mistake.</sub>
 </p>
 
 The screenshots use a made-up sample project in Orca's dark theme.

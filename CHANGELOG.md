@@ -5,7 +5,9 @@
 - Draws `` ```mermaid `` blocks as diagrams in the rendered page, as GitHub does. Mermaid 12.3.0 is
   bundled with the plugin and loads only when a file has a diagram.
 - Frames an added diagram in green and a removed one red. A changed diagram shows before and after
-  side by side, also inside a list item or a quote. **Show source** under each diagram reveals the
+  side by side, also inside a list item or a quote, or before above after when either is too wide
+  to read at half the panel. Clicking a diagram opens it full size in the panel; Esc or a click
+  closes it. **Show source** under each diagram reveals the
   Mermaid text, with changed words marked. A diagram with a mistake shows Mermaid's error and its
   source.
 - Draws diagrams for Orca's dark or light theme, and again when the theme changes. Draws them as

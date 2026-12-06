@@ -16,7 +16,9 @@ import {
   planDiagrams,
   shownHtml,
   sideOf,
-  svgDataUri,
+  stackPair,
+  svgImage,
+  zoomHtml,
   type Drawn,
   type MermaidConfig
 } from './panel/diagrams.ts'
@@ -63,7 +65,7 @@ test('an added diagram is planned green and a removed one red', () => {
   assert.equal(planDiagrams(placeholders(added))[0].change, 'added')
   assert.equal(planDiagrams(placeholders(removed))[0].change, 'removed')
   const shown = shownHtml({ change: 'added', sides: [sideOf({ ok: true, svg: SVG })] })
-  assert.match(shown, /^<span class="mdd-dia mdd-pic-added"><img src="data:image\/svg\+xml;base64,/)
+  assert.match(shown, /^<span class="mdd-dia mdd-pic-added"><button [^>]+><img src="data:image\/svg\+xml;base64,/)
 })
 
 test('a changed diagram draws before and after, and its source shows word marks', () => {
@@ -74,7 +76,7 @@ test('a changed diagram draws before and after, and its source shows word marks'
   assert.equal(plan.change, 'changed')
   assert.deepEqual(plan.sources, [FLOW + '\n', FLOW2 + '\n'])
   const pair = shownHtml({ change: 'changed', sides: plan.sources.map(() => sideOf({ ok: true, svg: SVG })) })
-  assert.match(pair, /^<span class="mdd-pic-pair"><span class="mdd-dia mdd-pic-removed"><img [^>]+><span class="mdd-cap">before<\/span><\/span><span class="mdd-dia mdd-pic-added"><img [^>]+><span class="mdd-cap">after<\/span>/)
+  assert.match(pair, /^<span class="mdd-pic-pair"><span class="mdd-dia mdd-pic-removed"><button [^>]+><img [^>]+><\/button><span class="mdd-cap">before<\/span><\/span><span class="mdd-dia mdd-pic-added"><button [^>]+><img [^>]+><\/button><span class="mdd-cap">after<\/span>/)
 })
 
 test('a diagram that became a code block (or back) shows as removed plus added', () => {
@@ -94,7 +96,7 @@ test('a diagram that fails to parse shows a short error and opens its source', (
   assert.equal(needsSource({ change: 'same', sides: [sideOf({ ok: true, svg: SVG })] }), false)
   // One broken side of a changed diagram still shows the other.
   const pair = shownHtml({ change: 'changed', sides: [sideOf({ ok: true, svg: SVG }), side] })
-  assert.match(pair, /mdd-pic-removed"><img [^>]+><span class="mdd-cap">before[\s\S]*mdd-dia-note mdd-pic-added">.*could not draw/)
+  assert.match(pair, /mdd-pic-removed"><button [^>]+><img [^>]+><\/button><span class="mdd-cap">before[\s\S]*mdd-dia-note mdd-pic-added">.*could not draw/)
 })
 
 test('Mermaid runs with strict settings a diagram cannot change', () => {
@@ -193,10 +195,10 @@ test('the SVG reaches the page only as a base64 data URI in an <img>', async () 
     '<foreignObject><img src=x onerror="alert(3)"></foreignObject><a href="javascript:alert(4)"><text>"x"</text></a></svg>'
   const cache = new DiagramCache(async (): Promise<Drawn> => ({ ok: true, svg: evil }))
   const html = shownHtml({ change: 'same', sides: [await cache.side('flowchart LR', 'dark')] })
-  assert.match(html, /^<span class="mdd-dia mdd-pic-same"><img src="data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*" alt="Mermaid diagram"><\/span>$/)
+  assert.match(html, /^<span class="mdd-dia mdd-pic-same"><button type="button" class="mdd-dia-zoom" title="Show full size"><img src="data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*" alt="Mermaid diagram"><\/button><\/span>$/)
   assert.equal(/<svg|<script|onload|onerror|javascript:/i.test(html), false)
   // The image keeps its shape: real pixel sizes from the viewBox, Mermaid's 100% width gone.
-  const svg = Buffer.from(svgDataUri(SVG)!.split(',')[1], 'base64').toString('utf8')
+  const svg = Buffer.from(svgImage(SVG)!.uri.split(',')[1], 'base64').toString('utf8')
   assert.match(svg, /^<svg width="200" height="80" xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 200 80">/)
   // Anything that is not an SVG document is refused.
   for (const answer of ['<img src=x onerror=alert(1)>', '<html><svg></svg></html>', 'text', '<svg' + ' '.repeat(3_000_000) + '>']) {
@@ -321,4 +323,47 @@ test('a hung frame is closed and the next diagram gets a fresh one', async () =>
   const answers = await Promise.all(['a', 'slow', 'b'].map((s) => draw(s, config)))
   assert.deepEqual(answers.map((a) => a.ok), [true, false, true])
   assert.deepEqual(log, ['open', 'draw 0 a', 'draw 0 slow', 'close 0', 'open', 'draw 1 b'])
+})
+const sized = (width: number, height: number) =>
+  sideOf({ ok: true, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><text>A</text></svg>` })
+
+test('a changed diagram stacks when either version is wider than half the panel', () => {
+  assert.deepEqual(svgImage(SVG) && [svgImage(SVG)!.width, svgImage(SVG)!.height], [200, 80])
+  const narrow = sized(200, 300)
+  const wide = sized(700, 120)
+  // Panel content 560 px: each half is 276 px.
+  assert.equal(stackPair([narrow, sized(250, 200)], 560), false)
+  assert.equal(stackPair([narrow, wide], 560), true)
+  assert.equal(stackPair([wide, narrow], 560), true)
+  assert.equal(stackPair([sized(300, 100), narrow], 560), true)
+  // A side that is not drawn does not decide.
+  assert.equal(stackPair([{ kind: 'error', message: 'x' }, narrow], 560), false)
+  // Width unknown: judged by shape.
+  assert.equal(stackPair([narrow, wide], 0), true)
+  assert.equal(stackPair([narrow, sized(250, 200)], 0), false)
+  const stacked = shownHtml({ change: 'changed', sides: [narrow, wide], stacked: true })
+  assert.match(stacked, /^<span class="mdd-pic-pair mdd-pic-stack"><span class="mdd-dia mdd-pic-removed">/)
+  assert.match(shownHtml({ change: 'changed', sides: [narrow, narrow] }), /^<span class="mdd-pic-pair"><span/)
+})
+
+test('a diagram opens full size through the same data URI in an <img>', () => {
+  const side = sideOf({ ok: true, svg: SVG })
+  assert.equal(side.kind, 'svg')
+  const uri = side.kind === 'svg' ? side.uri : ''
+  // The picture is a button, so the keyboard reaches it.
+  assert.match(shownHtml({ change: 'same', sides: [side] }), /<button type="button" class="mdd-dia-zoom" title="Show full size"><img src="data:/)
+  const zoom = zoomHtml(uri, 'Mermaid diagram, "after"')!
+  assert.match(zoom, /^<div class="mdd-zoom" role="dialog" aria-modal="true" aria-label="Mermaid diagram, &quot;after&quot;, full size"><button type="button" class="mdd-zoom-close">Close \(Esc\)<\/button>/)
+  assert.ok(zoom.includes(`<img src="${uri}" alt="Mermaid diagram, &quot;after&quot;">`))
+  assert.equal(/<svg/.test(zoom), false)
+  // Anything but a base64 SVG data URI is refused.
+  for (const bad of [
+    'javascript:alert(1)',
+    'data:image/svg+xml;utf8,<svg onload="alert(1)">',
+    'data:text/html;base64,PHNjcmlwdD4=',
+    `${uri}" onerror="alert(1)`,
+    'https://example.com/x.svg'
+  ]) {
+    assert.equal(zoomHtml(bad, 'x'), null, bad)
+  }
 })
