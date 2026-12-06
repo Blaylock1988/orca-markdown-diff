@@ -24,7 +24,9 @@ export function imageChange(placeholder: { closest(selector: string): unknown })
   return 'same'
 }
 
-export type Loaded = { ok: true; uri: string; size: number; old?: 'same' | 'changed' | 'missing' } | { ok: false; message: string }
+export type Loaded =
+  | { ok: true; uri: string; size: number; old?: 'same' | 'changed' | 'missing' }
+  | { ok: false; message: string; missing?: boolean }
 
 export type Request = (input: ImageRequest) => Promise<ImageResult>
 
@@ -35,7 +37,7 @@ export async function fetchImage(request: Request, input: ImageRequest): Promise
   let first: Extract<ImageResult, { status: 'ok' }> | null = null
   while (offset !== null) {
     const answer = await request({ ...input, offset })
-    if (answer.status !== 'ok') return { ok: false, message: answer.message }
+    if (answer.status !== 'ok') return { ok: false, message: answer.message, ...(answer.status === 'missing' ? { missing: true } : {}) }
     if (!MIME.test(answer.mime) || !/^[A-Za-z0-9+/=]*$/.test(answer.data)) return { ok: false, message: 'not an image' }
     first ??= answer
     data += answer.data
@@ -103,7 +105,12 @@ export class PageImages {
   private async load(src: string, change: ImageChange): Promise<Picture> {
     const side: ImageSide = change === 'removed' ? 'old' : 'new'
     const now = await this.fetch({ path: this.path, src, side, compare: change === 'same' })
-    if (!now.ok) return { kind: 'error', message: now.message }
+    if (!now.ok) {
+      // Deleted in the branch while the page still names it: show the base commit's image as removed.
+      const before = change === 'same' && now.missing ? await this.fetch({ path: this.path, src, side: 'old' }) : null
+      if (before?.ok) return { kind: 'single', change: 'removed', uri: before.uri }
+      return { kind: 'error', message: now.message }
+    }
     if (change !== 'same' || now.old !== 'changed') {
       // The base commit had no such file: the image is new in this branch.
       return { kind: 'single', change: change === 'same' && now.old === 'missing' ? 'added' : change, uri: now.uri }

@@ -117,11 +117,12 @@ export async function committedImage(cwd: string, commit: string, path: string, 
 }
 
 /**
- * How the working-tree image compares with the one at `commit`, the way git sees it (line
- * ending filters applied), so a checkout that only changed line endings is not a change.
+ * How the working-tree image at `path` compares with the one at `oldPath` in `commit` (the same
+ * path unless the Markdown file moved), the way git sees it (line ending filters applied), so a
+ * checkout that only changed line endings is not a change.
  */
-export async function comparedWithCommit(cwd: string, commit: string, path: string): Promise<'same' | 'changed' | 'missing'> {
-  const entry = await treeEntry(cwd, commit, path)
+export async function comparedWithCommit(cwd: string, commit: string, path: string, oldPath = path): Promise<'same' | 'changed' | 'missing'> {
+  const entry = await treeEntry(cwd, commit, oldPath)
   if (!entry || entry.type !== 'blob' || entry.mode === '120000') return 'missing'
   const now = (await git(cwd, ['hash-object', '--end-of-options', `./${path}`]).catch(() => '')).trim()
   return now === entry.hash ? 'same' : 'changed'
@@ -130,19 +131,21 @@ export async function comparedWithCommit(cwd: string, commit: string, path: stri
 const IMAGE_SRC = /<span class="mdd-img" data-src="([^"]*)"/g
 
 /**
- * An unchanged section that shows an image whose file changed in the branch counts as changed,
- * so the "Changes" view shows it (the panel draws the old and new image side by side).
+ * An unchanged section that shows an image whose file changed in the branch (or was deleted)
+ * counts as changed, so the "Changes" view shows it. `imageChanged` gets each image's `src`.
  */
-export function markChangedImages(segments: Segment[], mdPath: string, changedPaths: Set<string>): Segment[] {
-  if (!changedPaths.size) return segments
-  return segments.map((segment) => {
-    if (segment.status !== 'same') return segment
-    const changedImage = [...segment.html.matchAll(IMAGE_SRC)].some((match) => {
-      const ref = resolveImage(mdPath, unescapeHtml(match[1]))
-      return ref.ok && changedPaths.has(ref.path)
+export async function markChangedImages(segments: Segment[], imageChanged: (src: string) => Promise<boolean>): Promise<Segment[]> {
+  return Promise.all(
+    segments.map(async (segment): Promise<Segment> => {
+      if (segment.status !== 'same') return segment
+      for (const match of segment.html.matchAll(IMAGE_SRC)) {
+        if (await imageChanged(unescapeHtml(match[1]))) {
+          return { status: 'changed', html: `<div class="mdd-block mdd-modified">${segment.html}</div>` }
+        }
+      }
+      return segment
     })
-    return changedImage ? { status: 'changed', html: `<div class="mdd-block mdd-modified">${segment.html}</div>` } : segment
-  })
+  )
 }
 
 function unescapeHtml(text: string): string {

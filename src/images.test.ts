@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Images: path rules, size caps, and the worker reading them from git and the working tree.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { test as nodeTest } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -59,8 +60,17 @@ function makeRepo(): string {
   writeFileSync(join(dir, 'docs', 'img', 'changed.png'), PNG_A)
   writeFileSync(join(dir, 'docs', 'img', 'same.png'), PNG_A)
   writeFileSync(join(dir, 'docs', 'img', 'removed.png'), PNG_A)
-  writeFileSync(join(dir, 'docs', 'Guide.md'), '# Guide\n\n![Old](img/removed.png)\n\n![Shot](img/changed.png)\n\n![Same](img/same.png)\n')
+  writeFileSync(join(dir, 'docs', 'img', 'deleted.png'), PNG_A)
+  writeFileSync(join(dir, 'docs', 'Guide.md'), '# Guide\n\n![Old](img/removed.png)\n\n![Shot](img/changed.png)\n\n![Same](img/same.png)\n\n![Gone](img/deleted.png)\n')
   run('add', '.')
+  // Symbolic links made from git objects alone, so no OS privilege is needed: a file link and
+  // a folder link, both pointing out of the repository.
+  const link = (path: string, target: string) => {
+    const hash = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: dir, input: target }).toString().trim()
+    run('update-index', '--add', '--cacheinfo', `120000,${hash},${path}`)
+  }
+  link('docs/img/committed-link.png', '../../../secret.png')
+  link('docs/linked', '../..')
   run('commit', '-q', '-m', 'base')
   run('checkout', '-q', '-b', 'docs/images')
   writeFileSync(join(dir, 'docs', 'img', 'changed.png'), PNG_B)
@@ -69,9 +79,10 @@ function makeRepo(): string {
   writeFileSync(join(dir, 'docs', 'img', 'big.png'), Buffer.alloc(MAX_IMAGE_BYTES + 1))
   writeFileSync(join(dir, 'docs', 'img', 'large.png'), Buffer.alloc(1024 * 1024, 7)) // two chunks
   rmSync(join(dir, 'docs', 'img', 'removed.png'))
+  rmSync(join(dir, 'docs', 'img', 'deleted.png'))
   writeFileSync(
     join(dir, 'docs', 'Guide.md'),
-    '# Guide\n\nNew words.\n\n![Shot](img/changed.png)\n\n![Same](img/same.png)\n\n![New](img/added.png)\n'
+    '# Guide\n\nNew words.\n\n![Shot](img/changed.png)\n\n![Same](img/same.png)\n\n![Gone](img/deleted.png)\n\n![New](img/added.png)\n'
   )
   return dir
 }
@@ -113,6 +124,17 @@ test('the worker reads old images from the base commit and new ones from the wor
     assert.equal(shot?.status, 'changed')
     assert.equal(guide.segments.find((s) => s.html.includes('img/same.png'))?.status, 'same')
 
+    // Deleted in the branch but still named by an unchanged line: shown as removed, from the base.
+    assert.equal(guide.segments.find((s) => s.html.includes('img/deleted.png'))?.status, 'changed')
+    const page = new PageImages(request, 'docs/Guide.md')
+    assert.deepEqual(await page.picture('img/deleted.png', 'same'), {
+      kind: 'single',
+      change: 'removed',
+      uri: `data:image/png;base64,${PNG_A.toString('base64')}`
+    })
+    // Never there at all: still "not found".
+    assert.deepEqual(await page.picture('img/nothing.png', 'same'), { kind: 'error', message: 'image not found: docs/img/nothing.png' })
+
     const changed = await image('img/changed.png', 'new', true)
     assert.equal(changed.status === 'ok' && changed.old, 'changed')
     const same = await image('img/same.png', 'new', true)
@@ -122,6 +144,12 @@ test('the worker reads old images from the base commit and new ones from the wor
 
     const escape = await image('../../secret.png', 'new')
     assert.equal(escape.status, 'refused')
+    // Symbolic links in the base commit: a file link is refused, a folder link is not followed.
+    assert.deepEqual(await image('img/committed-link.png', 'old'), {
+      status: 'refused',
+      message: 'docs/img/committed-link.png is a symbolic link, so it is not shown'
+    })
+    assert.deepEqual(await image('linked/secret.png', 'old'), { status: 'missing', message: 'image not found: docs/linked/secret.png' })
     // A real folder named `..assets` is read, not taken for a climb out of the repository.
     mkdirSync(join(dir, '..assets'))
     writeFileSync(join(dir, '..assets', 'dots.png'), PNG_A)
@@ -153,23 +181,95 @@ test('the worker reads old images from the base commit and new ones from the wor
   }
 })
 
-test('a symbolic link to an image is not followed', async () => {
-  const dir = makeRepo()
-  const outside = join(dir, '..', `mdiff-outside-${process.pid}.png`)
+/** Windows creates file symbolic links only with a privilege (Developer Mode or admin). */
+function canSymlink(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), 'mdiff-link-'))
   try {
-    writeFileSync(outside, PNG_A)
+    writeFileSync(join(dir, 'target'), '')
+    symlinkSync(join(dir, 'target'), join(dir, 'link'), 'file')
+    return true
+  } catch {
+    return false
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+nodeTest(
+  'a symbolic link to an image in the working tree is not followed',
+  { skip: canSymlink() ? false : 'this system needs a privilege to create symbolic links' },
+  async () => {
+    const dir = makeRepo()
+    const outside = join(dir, '..', `mdiff-outside-${process.pid}.png`)
     try {
+      writeFileSync(outside, PNG_A)
       symlinkSync(outside, join(dir, 'docs', 'img', 'link.png'), 'file')
-    } catch {
-      return // creating symbolic links needs a privilege on some systems
+      const worker = await workerFor(dir)
+      const link = await worker.request('mdiff.image', { path: 'docs/Guide.md', src: 'img/link.png', side: 'new' })
+      assert.equal(link.status, 'refused')
+      await worker.deactivate()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { force: true })
     }
+  }
+)
+
+test('a linked folder in the working tree that leads out of the repository is refused', async () => {
+  const dir = makeRepo()
+  const outside = mkdtempSync(join(tmpdir(), 'mdiff-outside-'))
+  try {
+    writeFileSync(join(outside, 'secret.png'), PNG_A)
+    // A junction on Windows needs no privilege; elsewhere this is an ordinary folder link.
+    symlinkSync(outside, join(dir, 'docs', 'img', 'out'), 'junction')
     const worker = await workerFor(dir)
-    const link = await worker.request('mdiff.image', { path: 'docs/Guide.md', src: 'img/link.png', side: 'new' })
-    assert.equal(link.status, 'refused')
+    const link = await worker.request('mdiff.image', { path: 'docs/Guide.md', src: 'img/out/secret.png', side: 'new' })
+    assert.deepEqual(link, { status: 'refused', message: 'outside this repository: docs/img/out/secret.png' })
     await worker.deactivate()
   } finally {
     rmSync(dir, { recursive: true, force: true })
-    rmSync(outside, { force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('a Markdown file moved with its images shows the unchanged ones unchanged', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mdiff-move-'))
+  const run = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' })
+  try {
+    run('init', '-q', '-b', 'main')
+    run('config', 'user.email', 'test@example.com')
+    run('config', 'user.name', 'Test')
+    run('config', 'core.autocrlf', 'false')
+    mkdirSync(join(dir, 'old', 'img'), { recursive: true })
+    const text = '# Page\n\nIntro line one.\n\nIntro line two.\n\n![Kept](img/kept.png)\n\n![Edited](img/edited.png)\n'
+    writeFileSync(join(dir, 'old', 'Page.md'), text)
+    writeFileSync(join(dir, 'old', 'img', 'kept.png'), PNG_A)
+    writeFileSync(join(dir, 'old', 'img', 'edited.png'), PNG_A)
+    run('add', '.')
+    run('commit', '-q', '-m', 'base')
+    run('checkout', '-q', '-b', 'docs/images')
+    run('mv', 'old', 'new')
+    writeFileSync(join(dir, 'new', 'Page.md'), text.replace('line two', 'line 2'))
+    writeFileSync(join(dir, 'new', 'img', 'edited.png'), PNG_B)
+    run('commit', '-q', '-am', 'move')
+
+    const worker = await workerFor(dir)
+    const files = await worker.request('mdiff.files')
+    assert.deepEqual(files.files.map((f) => [f.path, f.oldPath, f.status]), [['new/Page.md', 'old/Page.md', 'renamed']])
+    const page = await worker.request('mdiff.file', { path: 'new/Page.md' })
+    assert.equal(page.segments.find((s) => s.html.includes('img/kept.png'))?.status, 'same')
+    assert.equal(page.segments.find((s) => s.html.includes('img/edited.png'))?.status, 'changed')
+
+    const pictures = new PageImages((input) => worker.request('mdiff.image', input), 'new/Page.md')
+    assert.deepEqual(await pictures.picture('img/kept.png', 'same'), {
+      kind: 'single',
+      change: 'same',
+      uri: `data:image/png;base64,${PNG_A.toString('base64')}`
+    })
+    assert.equal((await pictures.picture('img/edited.png', 'same')).kind, 'pair')
+    await worker.deactivate()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

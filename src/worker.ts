@@ -88,7 +88,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const read =
         request.side === 'old' ? await committedImage(cwd, mergeBase, ref.path, limit) : await workingImage(cwd, ref.path, limit)
       if ('result' in read) return read.result
-      const old = request.side === 'new' && request.compare ? await comparedWithCommit(cwd, mergeBase, ref.path) : undefined
+      const old = request.side === 'new' && request.compare ? await compareImage(cwd, mergeBase, file, request.src) : undefined
       entry = { mime: ref.mime, size: read.bytes.length, data: read.bytes.toString('base64'), ...(old ? { old } : {}) }
       images.set(key, entry)
     }
@@ -114,6 +114,24 @@ class ImageCache {
   }
 }
 
+/**
+ * How the working-tree image compares with the base commit's. The old side is found relative to
+ * the Markdown file's old path, so a file moved together with its images shows them unchanged.
+ */
+async function compareImage(cwd: string, mergeBase: string, file: ChangedFile, src: string): Promise<'same' | 'changed' | 'missing'> {
+  const now = resolveImage(file.path, src)
+  const then = resolveImage(file.oldPath ?? file.path, src)
+  return now.ok && then.ok ? comparedWithCommit(cwd, mergeBase, now.path, then.path) : 'missing'
+}
+
+/** True when an image differs from the base commit's; changedPaths skips git for the rest. */
+async function imageChanged(cwd: string, mergeBase: string, file: ChangedFile, src: string, changedPaths: Set<string>): Promise<boolean> {
+  const now = resolveImage(file.path, src)
+  const then = resolveImage(file.oldPath ?? file.path, src)
+  if (!now.ok || !then.ok || !(changedPaths.has(now.path) || changedPaths.has(then.path))) return false
+  return (await compareImage(cwd, mergeBase, file, src)) !== 'same'
+}
+
 class MissingFolderError extends Error {
   constructor() {
     super("This workspace's folder no longer exists.")
@@ -126,7 +144,7 @@ async function fileDiff(cwd: string, mergeBase: string, file: ChangedFile, chang
   const result: FileResult = {
     path: file.path,
     status: file.status,
-    segments: markChangedImages(richDiff(before, after), file.path, changedPaths),
+    segments: await markChangedImages(richDiff(before, after), (src) => imageChanged(cwd, mergeBase, file, src, changedPaths)),
     hunks: lineDiff(before, after).hunks,
     trimmed: false
   }
