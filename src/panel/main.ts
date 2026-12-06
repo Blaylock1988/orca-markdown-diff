@@ -1,0 +1,265 @@
+// The panel: a workspace picker, the changed Markdown files, and the selected file's diff.
+// All HTML it shows comes from the worker, already sanitized (src/render/sanitize.ts).
+import '../protocol.ts'
+import type { FileResult, FilesResult, WorkspaceInfo } from '../protocol.ts'
+import type { Segment } from '../diff/rich-diff.ts'
+import { STYLES } from './styles.ts'
+
+type View = 'rendered' | 'lines'
+type Scope = 'changes' | 'whole'
+
+/** Unchanged sections shown around each change in the "Changes" scope. */
+const CONTEXT = 1
+
+const state = {
+  files: null as FilesResult | null,
+  workspaces: [] as WorkspaceInfo[],
+  pinnedId: null as string | null,
+  selected: null as string | null,
+  file: null as FileResult | null,
+  fileError: null as string | null,
+  view: 'rendered' as View,
+  scope: 'changes' as Scope,
+  expandedGaps: new Set<number>(),
+  loading: false
+}
+
+const style = document.createElement('style')
+style.textContent = STYLES
+document.head.append(style)
+document.body.innerHTML = `
+  <div class="bar">
+    <div class="row">
+      <select id="workspace" class="grow" aria-label="Workspace"></select>
+      <button id="refresh" class="btn" title="Read the changes again">Refresh</button>
+    </div>
+    <div id="base" class="muted ellipsis"></div>
+    <ul id="files" class="files" role="listbox" aria-label="Changed Markdown files"></ul>
+    <div class="row">
+      <span class="seg" role="group" aria-label="View">
+        <button data-view="rendered">Rendered</button><button data-view="lines">Lines</button>
+      </span>
+      <span class="seg" role="group" aria-label="Show" id="scope">
+        <button data-scope="changes">Changes</button><button data-scope="whole">Whole file</button>
+      </span>
+    </div>
+  </div>
+  <div id="content"></div>`
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const workspaceSelect = $<HTMLSelectElement>('workspace')
+const baseLine = $('base')
+const fileList = $<HTMLUListElement>('files')
+const content = $('content')
+
+function message(text: string, isError = false): string {
+  return `<div class="message${isError ? ' error' : ''}">${escape(text)}</div>`
+}
+
+function escape(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+let refreshAgain = false
+
+async function refresh(): Promise<void> {
+  if (state.loading) {
+    refreshAgain = true
+    return
+  }
+  state.loading = true
+  content.innerHTML = state.files ? content.innerHTML : message('Reading changes…')
+  try {
+    const [files, picker] = await Promise.all([
+      orca.plugin.request('mdiff.files', undefined, { timeoutMs: 60_000 }),
+      orca.plugin.request('mdiff.workspaces')
+    ])
+    state.files = files
+    state.workspaces = picker.workspaces
+    state.pinnedId = picker.pinnedId
+    if (!files.files.some((f) => f.path === state.selected)) state.selected = files.files[0]?.path ?? null
+    drawHeader()
+    await loadFile()
+  } catch (error) {
+    content.innerHTML = message(errorText(error), true)
+  } finally {
+    state.loading = false
+  }
+  if (refreshAgain) {
+    refreshAgain = false
+    await refresh()
+  }
+}
+
+async function loadFile(): Promise<void> {
+  state.file = null
+  state.fileError = null
+  state.expandedGaps.clear()
+  if (!state.selected) return drawContent()
+  content.innerHTML = message('Rendering…')
+  try {
+    state.file = await orca.plugin.request('mdiff.file', { path: state.selected }, { timeoutMs: 60_000 })
+  } catch (error) {
+    state.fileError = errorText(error)
+  }
+  drawContent()
+}
+
+function drawHeader(): void {
+  const files = state.files
+  const focusedLabel = !files?.pinned && files?.workspace ? `Focused: ${files.workspace.name}` : 'Focused workspace'
+  workspaceSelect.innerHTML =
+    `<option value="">${escape(focusedLabel)}</option>` +
+    state.workspaces
+      .map((w) => `<option value="${escape(w.id)}">${escape(w.name)}${w.branch ? ` (${escape(w.branch)})` : ''}</option>`)
+      .join('')
+  workspaceSelect.value = state.pinnedId ?? ''
+
+  const base = files?.base
+  baseLine.textContent = base
+    ? base.ref
+      ? `Compared with ${base.ref} at ${base.mergeBase.slice(0, 7)} (${base.ahead} commit${base.ahead === 1 ? '' : 's'} on this branch), plus uncommitted changes`
+      : `Compared with the last commit: ${base.reason}`
+    : ''
+  baseLine.title = baseLine.textContent
+
+  fileList.innerHTML = (files?.files ?? [])
+    .map((f) => {
+      const letter = { added: 'A', deleted: 'D', modified: 'M', renamed: 'R' }[f.status]
+      const name = f.path.split('/').pop() ?? f.path
+      const title = f.oldPath ? `${f.oldPath} → ${f.path}` : f.path
+      return (
+        `<li role="option" data-path="${escape(f.path)}" aria-selected="${f.path === state.selected}" title="${escape(title)}">` +
+        `<span class="status ${f.status}">${letter}</span>` +
+        `<span class="grow ellipsis">${escape(name)} <span class="muted">${escape(f.path.slice(0, -name.length))}</span></span>` +
+        `<span class="counts"><span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span></span></li>`
+      )
+    })
+    .join('')
+  fileList.hidden = !files?.files.length
+  drawToggles()
+}
+
+function drawToggles(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)))
+  document.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === state.scope)))
+  $('scope').hidden = state.view !== 'rendered'
+}
+
+function drawContent(): void {
+  const files = state.files
+  if (!files) return
+  if (files.error) return void (content.innerHTML = message(files.error, !!files.workspace))
+  if (!files.files.length) {
+    const where = files.workspace ? `${files.workspace.name}${files.workspace.branch ? ` (${files.workspace.branch})` : ''}` : 'this workspace'
+    return void (content.innerHTML = message(`No Markdown files changed in ${where}.`))
+  }
+  if (state.fileError) return void (content.innerHTML = message(state.fileError, true))
+  if (!state.file) return
+  content.innerHTML = state.view === 'lines' ? linesHtml(state.file) : renderedHtml(state.file)
+}
+
+function renderedHtml(file: FileResult): string {
+  const segments = file.segments
+  if (!segments.length) return message('The file is empty.')
+  const changed = segments.map((s) => s.status === 'changed')
+  if (!changed.includes(true)) return message('No visible change: only spacing or hidden parts changed. See Lines.')
+  const near = (i: number) => changed.slice(Math.max(0, i - CONTEXT), i + CONTEXT + 1).includes(true)
+
+  let html = file.trimmed ? message('Large file: unchanged sections are left out.') : ''
+  let gapStart = -1
+  const closeGap = (end: number) => {
+    if (gapStart < 0) return
+    const count = end - gapStart
+    html += `<button class="gap" data-gap="${gapStart}">Show ${count} unchanged section${count === 1 ? '' : 's'}</button>`
+    gapStart = -1
+  }
+  segments.forEach((segment: Segment, i) => {
+    const hidden = state.scope === 'changes' && !near(i) && !isExpanded(i, segments)
+    if (hidden || (segment.status === 'same' && !segment.html)) {
+      if (gapStart < 0) gapStart = i
+      return
+    }
+    closeGap(i)
+    html += segment.html
+  })
+  closeGap(segments.length)
+  return `<div class="doc">${html}</div>`
+}
+
+/** A gap stays open once clicked; it is remembered by its first section. */
+function isExpanded(i: number, segments: Segment[]): boolean {
+  for (const start of state.expandedGaps) {
+    let end = start
+    while (end < segments.length && segments[end].status === 'same') end++
+    if (i >= start && i < end) return true
+  }
+  return false
+}
+
+function linesHtml(file: FileResult): string {
+  if (!file.hunks.length) return message('No line changes to show.')
+  const line = (l: FileResult['hunks'][number]['lines'][number]) =>
+    `<div class="line ${l.kind === '+' ? 'add' : l.kind === '-' ? 'del' : ''}"><span class="n">${l.oldLine ?? ''}</span><span class="n">${l.newLine ?? ''}</span><span>${l.kind}</span><span>${escape(l.text) || ' '}</span></div>`
+  return `<div class="lines">${file.hunks.map((h) => `<div class="hunk">${h.lines.map(line).join('')}</div>`).join('')}</div>`
+}
+
+// Events
+
+$('refresh').addEventListener('click', () => void refresh())
+
+workspaceSelect.addEventListener('change', () => {
+  void orca.plugin.request('mdiff.pin', { workspaceId: workspaceSelect.value || null })
+})
+
+fileList.addEventListener('click', (event) => {
+  const item = (event.target as HTMLElement).closest<HTMLLIElement>('li[data-path]')
+  if (!item || item.dataset.path === state.selected) return
+  state.selected = item.dataset.path ?? null
+  fileList.querySelectorAll('li').forEach((li) => li.setAttribute('aria-selected', String(li === item)))
+  void loadFile()
+})
+
+document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) =>
+  b.addEventListener('click', () => {
+    state.view = b.dataset.view as View
+    drawToggles()
+    drawContent()
+  })
+)
+document.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((b) =>
+  b.addEventListener('click', () => {
+    state.scope = b.dataset.scope as Scope
+    drawToggles()
+    drawContent()
+  })
+)
+
+content.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement
+  const gap = target.closest<HTMLButtonElement>('button[data-gap]')
+  if (gap) {
+    state.expandedGaps.add(Number(gap.dataset.gap))
+    drawContent()
+    return
+  }
+  const link = target.closest<HTMLAnchorElement>('a')
+  if (!link) return
+  event.preventDefault()
+  const href = link.getAttribute('href') ?? ''
+  if (/^https?:/i.test(href)) void orca.shell?.openExternal(href)
+})
+
+orca.plugin.on('mdiff.pinned', () => void refresh())
+orca.on('workspace.changed', () => {
+  if (!state.pinnedId) void refresh()
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void refresh()
+})
+
+void refresh()
