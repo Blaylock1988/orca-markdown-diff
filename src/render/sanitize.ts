@@ -104,7 +104,8 @@ function parseAttributes(source: string): Map<string, string> {
 }
 
 function keptAttributes(tag: string, attributes: Map<string, string>, ownClasses: boolean): string {
-  const allowed = [...ALLOWED_ATTRIBUTES['*'], ...(ALLOWED_ATTRIBUTES[tag] ?? []), ...(ownClasses ? ['class'] : [])]
+  const own = ownClasses ? ['class', ...(tag === 'span' ? ['data-src', 'data-width'] : [])] : []
+  const allowed = [...ALLOWED_ATTRIBUTES['*'], ...(ALLOWED_ATTRIBUTES[tag] ?? []), ...own]
   let out = ''
   for (const name of allowed) {
     const value = attributes.get(name)
@@ -130,8 +131,19 @@ export function isSafeUrl(value: string): boolean {
   return !scheme || ['http', 'https', 'mailto'].includes(scheme[1].toLowerCase())
 }
 
-/** Images never load in the panel (no network, no file access): show their alt text instead. */
+/**
+ * An image becomes a placeholder with its alt text. The panel swaps it for the picture when it
+ * scrolls into view: the worker reads repository images (`data-src`, relative or http(s) only)
+ * and the panel draws them as data URIs. The diff treats the whole placeholder as one word.
+ */
 function imagePlaceholder(attributes: Map<string, string>): string {
   const alt = attributes.get('alt')?.trim()
-  return `<span class="mdd-img">[image${alt ? `: ${escapeHtml(alt, true)}` : ''}]</span>`
+  const src = attributes.get('src')?.trim() ?? ''
+  const loadable = src && isSafeUrl(src) && !/^mailto:/i.test(src)
+  const width = attributes.get('width')?.trim() ?? ''
+  return (
+    `<span class="mdd-img"${loadable ? ` data-src="${escapeHtml(src, true)}"` : ''}` +
+    `${/^\d{1,4}%?$/.test(width) ? ` data-width="${width}"` : ''}>` +
+    `[image${alt ? `: ${escapeHtml(alt, true)}` : ''}]</span>`
+  )
 }

@@ -25,6 +25,9 @@ the way its readers will see it, before anything is pushed.
   added row is green, a removed row red.
 - **Hidden comments shown.** A changed HTML comment, invisible on the page, appears as a small
   "Not shown on the page" line.
+- **Images.** Pictures stored in the repository show in the page. An added picture gets a green
+  frame and a removed one red; a picture whose file changed shows before and after side by side.
+  A changed alt text is marked word by word.
 - **Three views.** **Changes** shows the changed parts with one section of context (click "Show N
   unchanged sections" for more), **Whole file** shows everything, and **Lines** shows the raw
   Markdown diff.
@@ -45,6 +48,11 @@ the way its readers will see it, before anything is pushed.
     </td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="docs/assets/screenshot-images.png" width="624" alt="The panel showing a chart whose image file changed, side by side with before and after captions, a removed zone map in a red frame above the new one in a green frame, a web badge left as a link, and a missing image noted as not found"><br>
+  <sub>Images: a changed chart before and after, a replaced map, a web badge and a missing file.</sub>
+</p>
 
 The screenshots use a made-up sample project in Orca's dark theme.
 
@@ -76,8 +84,9 @@ orca plugin install <folder you cloned to>
 ```
 
 **What it touches:** the plugin's worker runs `git` and reads the Markdown files of the local Orca
-workspaces on this computer (any workspace in your list, not only the open one). It sends nothing
-over the network. It needs Git 2.24 or newer.
+workspaces on this computer (any workspace in your list, not only the open one), and the image
+files those pages show (PNG, JPEG, GIF, WebP and SVG inside the repository). It sends nothing over
+the network. It needs Git 2.24 or newer.
 
 ## How it picks what to compare against
 
@@ -105,7 +114,19 @@ the plugin cannot use it.
 
 ## Limits
 
-- Images are not loaded (the panel has no network or file access); they show as `[image: alt text]`.
+- Web images (`http`/`https`) are not loaded: Orca gives plugin panels no network access, and
+  the plugin does not download them itself. They show as `[image: alt text] ↗`; click one to open
+  it in your browser after Orca asks.
+- Images load as you scroll to them (the first 8 on the page at once). Each image may be up to
+  2 MB and one page's images 20 MB together; past that the page shows "too large to preview".
+- An image path starting with `/` counts from the repository root, as on GitHub. Paths that leave
+  the repository, symbolic links and other file types (BMP, TIFF, `data:` addresses) show the
+  alt text only. A missing file shows "image not found".
+- A changed image shows only in a Markdown file that also changed: the file list holds changed
+  Markdown files only.
+- Images already shown stay as they are while you look at the same file, even when the panel
+  reloads by itself. After you replace an image on disk without editing the Markdown file, press
+  **Refresh** to see the new one.
 - Links to web pages open in your browser after Orca asks; links inside the page do nothing.
 - Only workspaces on this computer (not SSH or other servers).
 - A Markdown file that is a symbolic link shows a short note instead of its target.
@@ -119,6 +140,10 @@ the plugin cannot use it.
   red/green marks inside tables, which Orca's built-in components (the `components` template)
   cannot draw, so the panel is an HTML panel (`src/panel/main.ts`, `"ui": "html"`) that shows HTML
   the worker builds. `panel` alone could not run git; `editor` opens one file, not a branch.
+- Images: the sanitizer turns each image into a placeholder; `src/panel/images.ts` asks the
+  worker for it (`mdiff.image`, in chunks under Orca's 1 MiB answer limit) and draws it as a
+  `data:` URI in an `<img>`, where SVG scripts do not run. `src/images.ts` resolves the path and
+  reads the file from the base commit or the working tree.
 - `src/git.ts` finds the base and the changed files; `src/render/` parses Markdown with
   markdown-it and sanitizes the HTML with an allowlist (raw HTML in Markdown never reaches the
   panel unchecked); `src/diff/` aligns blocks, table rows, list items and words.

@@ -61,7 +61,7 @@ test('a new card between cards shows as added blocks, with its hidden comment', 
 test('a removed comment is labelled as not shown on the page, with a tooltip', () => {
   const html = changedHtml('Text.\n\n<!--Old note-->\n\nMore.\n', 'Text.\n\nMore.\n')
   assert.match(html, /title="HTML comment: invisible on the rendered page[^"]*" class="mdd-comment mdd-removed">Not shown on the page: <code>&lt;!--Old note--&gt;<\/code>/)
-  assert.doesNotMatch(html, /hidden comment/)
+  assert.equal(/hidden comment/.test(html), false)
 })
 
 test('an added file is fully green and a deleted file fully red', () => {

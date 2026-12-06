@@ -1,6 +1,6 @@
 {
   "name": "orca-markdown-diff",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "description": "Orca plugin: rich (rendered) diff of a workspace's changed Markdown files.",

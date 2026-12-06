@@ -21,11 +21,22 @@ export type Base = {
 const MARKDOWN = /\.(md|markdown|mdown|mkd|mdx)$/i
 
 export function git(cwd: string, args: readonly string[]): Promise<string> {
+  return runGit(cwd, args, 'utf8')
+}
+
+/** Like `git`, but returns stdout as raw bytes (for image files). */
+export function gitBytes(cwd: string, args: readonly string[]): Promise<Buffer> {
+  return runGit(cwd, args, 'buffer')
+}
+
+function runGit(cwd: string, args: readonly string[], encoding: 'utf8'): Promise<string>
+function runGit(cwd: string, args: readonly string[], encoding: 'buffer'): Promise<Buffer>
+function runGit(cwd: string, args: readonly string[], encoding: 'utf8' | 'buffer'): Promise<string | Buffer> {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
       ['-c', 'core.quotepath=off', ...args],
-      { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true, encoding: 'utf8' },
+      { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true, encoding },
       (error, stdout, stderr) => (error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(stdout))
     )
   })
@@ -79,14 +90,28 @@ export async function resolveBase(cwd: string, branch: string | null): Promise<B
   return { ref: null, mergeBase: head, ahead: 0, reason: 'no main or master branch found: showing uncommitted changes only' }
 }
 
-/** Markdown files that differ between the merge-base and the working tree. */
-export async function changedMarkdownFiles(cwd: string, mergeBase: string): Promise<ChangedFile[]> {
+export type Changes = {
+  /** The changed Markdown files, sorted by path. */
+  markdown: ChangedFile[]
+  /** Every other changed path (old and new names), to tell which images a page shows changed. */
+  others: Set<string>
+}
+
+/** Files that differ between the merge-base and the working tree. */
+export async function changedFiles(cwd: string, mergeBase: string): Promise<Changes> {
   const tracked = await git(cwd, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', '--end-of-options', mergeBase, '--'])
   const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])
   const newFiles = untracked.split('\0').filter(Boolean).map((path): ChangedFile => ({ path, oldPath: null, status: 'added' }))
-  return [...parseNameStatus(tracked), ...newFiles]
-    .filter((f) => MARKDOWN.test(f.path) || (f.oldPath !== null && MARKDOWN.test(f.oldPath)))
-    .sort((a, b) => a.path.localeCompare(b.path))
+  const markdown: ChangedFile[] = []
+  const others = new Set<string>()
+  for (const file of [...parseNameStatus(tracked), ...newFiles]) {
+    if (MARKDOWN.test(file.path) || (file.oldPath !== null && MARKDOWN.test(file.oldPath))) markdown.push(file)
+    else {
+      others.add(file.path)
+      if (file.oldPath) others.add(file.oldPath)
+    }
+  }
+  return { markdown: markdown.sort((a, b) => a.path.localeCompare(b.path)), others }
 }
 
 export function parseNameStatus(output: string): ChangedFile[] {

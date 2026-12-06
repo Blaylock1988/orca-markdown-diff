@@ -5,9 +5,11 @@
 
 import { diffSequences } from './sequence.ts'
 
-type Token = { text: string; kind: 'tag' | 'space' | 'word' }
+type Token = { text: string; kind: 'tag' | 'space' | 'word'; /** An image placeholder's path. */ image?: string }
 
-const TOKEN = /<[^>]*>|&[#a-zA-Z0-9]+;|\s+|[\p{L}\p{N}_]+|[^]/gu
+/** An image placeholder (src/render/sanitize.ts) is one word: it is added or removed whole. */
+const IMAGE = /^<span class="mdd-img"((?: data-src="([^"]*)")?[^>]*)>([^<]*)<\/span>$/
+const TOKEN = /<span class="mdd-img"[^>]*>[^<]*<\/span>|<[^>]*>|&[#a-zA-Z0-9]+;|\s+|[\p{L}\p{N}_]+|[^]/gu
 const VOID_TAGS = new Set(['br', 'hr', 'img', 'wbr', 'input'])
 const BLOCK_TAGS = new Set([
   'p', 'div', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody',
@@ -15,23 +17,36 @@ const BLOCK_TAGS = new Set([
 ])
 
 export function tokenizeHtml(html: string): Token[] {
-  return (html.match(TOKEN) ?? []).map((text) => ({
-    text,
-    kind: text.startsWith('<') && text.length > 1 ? 'tag' : /^\s+$/.test(text) ? 'space' : 'word'
-  }))
+  return (html.match(TOKEN) ?? []).map((text): Token => {
+    const image = IMAGE.exec(text)
+    if (image) return { text, kind: 'word', image: image[2] ?? '' }
+    return { text, kind: text.startsWith('<') && text.length > 1 ? 'tag' : /^\s+$/.test(text) ? 'space' : 'word' }
+  })
 }
 
 type Change = { kind: 'equal'; tokens: Token[] } | { kind: 'change'; removed: Token[]; added: Token[] }
 
+/** Images with the same path pair up even when their alt text changed. */
+function sameToken(x: Token, y: Token): boolean {
+  return x.text === y.text || (x.image !== undefined && x.image !== '' && x.image === y.image)
+}
+
+/** The new image placeholder with its changed alt text marked word by word. */
+function imageWithAltDiff(before: Token, after: Token): Token {
+  const [, , , oldLabel] = IMAGE.exec(before.text) ?? []
+  const [, attributes, , newLabel] = IMAGE.exec(after.text) ?? []
+  return { ...after, text: `<span class="mdd-img"${attributes}>${diffHtml(oldLabel, newLabel)}</span>` }
+}
+
 export function diffHtml(oldHtml: string, newHtml: string): string {
-  const ops = diffSequences(tokenizeHtml(oldHtml), tokenizeHtml(newHtml), (x, y) => x.text === y.text)
+  const ops = diffSequences(tokenizeHtml(oldHtml), tokenizeHtml(newHtml), sameToken)
 
   const changes: Change[] = []
   for (const op of ops) {
     let last = changes[changes.length - 1]
     if (op.kind === 'equal') {
       if (last?.kind !== 'equal') changes.push((last = { kind: 'equal', tokens: [] }))
-      last.tokens.push(op.b)
+      last.tokens.push(op.a.text === op.b.text ? op.b : imageWithAltDiff(op.a, op.b))
     } else {
       if (last?.kind !== 'change') changes.push((last = { kind: 'change', removed: [], added: [] }))
       if (op.kind === 'delete') last.removed.push(op.a)
