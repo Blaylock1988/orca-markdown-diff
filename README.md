@@ -1,32 +1,52 @@
-# Markdown Diff for Orca
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+  <img src="docs/assets/banner-light.png" width="100%" alt="Markdown Diff: review Markdown changes as finished pages, not raw lines">
+</picture>
 
-A right-sidebar panel that shows what a workspace's branch changed in its Markdown (`.md`) files,
-**rendered** the way GitHub's "Display the rich diff" does: headings, tables, lists and code look
-like the finished page, removed text is red and struck through, added text is green.
+<p align="center">
+  <a href="https://github.com/Blaylock1988/orca-markdown-diff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Blaylock1988/orca-markdown-diff"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/Blaylock1988/orca-markdown-diff"></a>
+</p>
 
-![Event.md: one table cell changed](docs/screenshots/dark-event-changed-table-cell.png)
+Markdown Diff is an [Orca](https://github.com/stablyai/orca) plugin that shows what a
+workspace's branch changed in its Markdown files, rendered like the finished page. Removed text
+is red and struck through, added text is green, and tables stay tables. You review a docs change
+the way its readers will see it, before anything is pushed.
 
-## What it shows
+<p align="center">
+  <img src="docs/assets/screenshot-changes.png" width="624" alt="The Markdown Diff panel showing a guide with a changed heading, edited sentences, a changed code block and a table with one changed cell and one added row">
+</p>
 
-- **File list**: every changed Markdown file, with A (added), M (modified), D (deleted) or R
-  (renamed) and how many lines were added and removed. Click a file to see it.
-- **Rendered** view:
-  - A changed paragraph, heading or table cell shows the words that changed, inline.
-  - Tables are compared row by row and cell by cell, so they stay real tables: a changed row has
-    an amber bar, an added row is green, a removed row red. Line breaks (`<br>`) in cells work.
-  - Added sections are washed green, removed sections red.
-  - Hidden HTML comments (like the `<!--TagName  -->` markers in the MES wiki) are invisible on the
-    page, so a changed one is shown as a small grey "Not shown on the page: <!--...-->" line.
-  - **Changes** shows only the changed parts with one section of context around each; click a
-    "Show N unchanged sections" bar to open it. **Whole file** shows everything.
-- **Lines** view: the plain line-by-line diff, for when you want to see the raw Markdown.
-- **Workspace picker**: by default the panel follows the workspace you have open. Pick another
-  workspace to keep showing that one; pick "Focused workspace" to go back.
-- Press **Refresh** after more edits. It also refreshes when you switch workspaces.
+## Features
 
-More screenshots are in [docs/screenshots](docs/screenshots). They were taken on the MES
-`docs/tagging-cards` workspace; the light-theme one is a preview of the same page and styles
-rendered outside Orca, because Orca only switches theme for a screenshot while its window is hidden.
+- **Rendered diff.** Changed words are marked in place, inside paragraphs, headings, list items,
+  code blocks and table cells.
+- **Real tables.** Rows and cells are compared one by one: a changed row gets an amber bar, an
+  added row is green, a removed row red.
+- **Hidden comments shown.** A changed HTML comment, invisible on the page, appears as a small
+  "Not shown on the page" line.
+- **Three views.** **Changes** shows the changed parts with one section of context (click "Show N
+  unchanged sections" for more), **Whole file** shows everything, and **Lines** shows the raw
+  Markdown diff.
+- **Works before you push.** It reads git locally, so committed, uncommitted and new files all
+  show.
+- **Any workspace.** It follows the workspace you have open, or pin another in the picker.
+  Press **Refresh** after more edits.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshot-table.png" alt="A table with one changed cell, an added row and an added hidden comment above it"><br>
+      <sub>Tables stay tables: one changed cell, one added row, and a new hidden comment.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshot-lines.png" alt="The Lines view: the raw Markdown diff with old and new line numbers"><br>
+      <sub>The Lines view shows the raw Markdown, line by line.</sub>
+    </td>
+  </tr>
+</table>
+
+The screenshots use a made-up sample project in Orca's dark theme.
 
 ## Install
 
