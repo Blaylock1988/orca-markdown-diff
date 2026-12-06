@@ -6,7 +6,8 @@
 import { diffSequences, wordSimilarity, type DiffOp } from './sequence.ts'
 import { diffHtml } from './html-diff.ts'
 import { parseDocument, renderInline, renderTokens, type Block, type Token } from '../render/markdown.ts'
-import { escapeText } from '../render/sanitize.ts'
+import { escapeHtml } from '../render/escape.ts'
+import { sanitizeHtml } from '../render/sanitize.ts'
 
 export type Segment = { status: 'same' | 'changed'; html: string }
 
@@ -18,16 +19,18 @@ export function richDiff(oldText: string, newText: string): Segment[] {
   const after = parseDocument(newText)
   const ctx: Ctx = { oldEnv: before.env, newEnv: after.env }
   const segments: Segment[] = []
+  // Diff marks are merged into already sanitized HTML, so each finished segment is cleaned again.
+  const changed = (html: string) => segments.push({ status: 'changed', html: sanitizeHtml(html, true) })
 
   forEachPairing(before.blocks, after.blocks, blockSimilarity, (op) => {
     if (op.kind === 'equal' && op.a.source === op.b.source) {
       if (!isCommentOnly(op.b)) segments.push({ status: 'same', html: renderTokens(op.b.tokens, ctx.newEnv) })
     } else if (op.kind === 'equal') {
-      segments.push({ status: 'changed', html: modifiedBlock(op.a, op.b, ctx) })
+      changed(modifiedBlock(op.a, op.b, ctx))
     } else if (op.kind === 'delete') {
-      segments.push({ status: 'changed', html: wholeBlock(op.a, 'removed', ctx.oldEnv) })
+      changed(wholeBlock(op.a, 'removed', ctx.oldEnv))
     } else {
-      segments.push({ status: 'changed', html: wholeBlock(op.b, 'added', ctx.newEnv) })
+      changed(wholeBlock(op.b, 'added', ctx.newEnv))
     }
   })
   return segments
@@ -66,13 +69,28 @@ function forEachPairing<T extends { source: string }>(
 
 function blockSimilarity(a: Block, b: Block): number {
   if (a.kind !== b.kind || isCommentOnly(a) !== isCommentOnly(b)) return 0
-  if (a.kind === 'table') {
-    const rowsA = tableRows(a.tokens).map((r) => r.source)
-    const rowsB = new Set(tableRows(b.tokens).map((r) => r.source))
-    const shared = rowsA.filter((r) => rowsB.has(r)).length
-    return (2 * shared) / (rowsA.length + rowsB.size || 1)
-  }
+  if (a.kind === 'table') return tableSimilarity(tableRows(a.tokens), tableRows(b.tokens))
   return wordSimilarity(a.source, b.source)
+}
+
+/** Above this many row pairs the fuzzy part is skipped and only identical rows count. */
+const MAX_ROW_PAIRS = 250_000
+
+/**
+ * How much two tables share: each row counts by its best match in the other table, so a table
+ * whose every row changed a little still pairs with its old version (and keeps cell marks).
+ */
+function tableSimilarity(rowsA: Row[], rowsB: Row[]): number {
+  const identical = new Set(rowsB.map((r) => r.source))
+  const leftA = rowsA.filter((r) => !identical.has(r.source))
+  const shared = rowsA.length - leftA.length
+  const sourcesA = new Set(rowsA.map((r) => r.source))
+  const leftB = rowsB.filter((r) => !sourcesA.has(r.source))
+  let total = shared
+  if (leftA.length * leftB.length <= MAX_ROW_PAIRS) {
+    for (const row of leftA) total += Math.max(0, ...leftB.map((other) => rowSimilarity(row, other)))
+  }
+  return total / (Math.max(rowsA.length, rowsB.length) || 1)
 }
 
 function wholeBlock(block: Block, change: 'added' | 'removed', env: object): string {
@@ -96,7 +114,7 @@ function isCommentOnly(block: Block): boolean {
 
 function commentChip(block: Block, change: 'added' | 'removed'): string {
   const text = block.tokens[0].content.replace(/<!--|-->/g, ' ').replace(/\s+/g, ' ').trim()
-  return `<div class="mdd-comment mdd-${change}">hidden comment: ${escapeText(text)}</div>`
+  return `<div class="mdd-comment mdd-${change}">hidden comment: ${escapeHtml(text, true)}</div>`
 }
 
 // Tables

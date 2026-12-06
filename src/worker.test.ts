@@ -2,7 +2,7 @@
 // Runs the worker against a real temporary git repository, with a stand-in Orca host.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as main from './worker.ts'
@@ -65,6 +65,37 @@ test('lists committed, deleted and untracked Markdown changes against main', asy
     await worker.deactivate()
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('says so when the workspace folder is gone, not that git is missing', async () => {
+  const dir = join(tmpdir(), `mdiff-gone-${process.pid}`)
+  const worker = await mountWorker(main, { host: hostFor(dir) })
+  const result = await worker.request('mdiff.files')
+  assert.equal(result.error, "This workspace's folder no longer exists.")
+  assert.deepEqual(result.files, [])
+  await assert.rejects(() => worker.request('mdiff.file', { path: 'A.md' }), /no longer exists/)
+  await worker.deactivate()
+})
+
+test('does not follow a symbolic link to show a file outside the workspace', async () => {
+  const dir = makeRepo()
+  const outside = join(dir, '..', `mdiff-outside-${process.pid}.md`)
+  try {
+    writeFileSync(outside, 'Private text.\n')
+    try {
+      symlinkSync(outside, join(dir, 'Link.md'), 'file')
+    } catch {
+      return // creating symbolic links needs a privilege on some systems
+    }
+    const worker = await mountWorker(main, { host: hostFor(dir) })
+    const link = await worker.request('mdiff.file', { path: 'Link.md' })
+    assert.match(link.note ?? '', /symbolic link/)
+    assert.equal(JSON.stringify(link).includes('Private'), false)
+    await worker.deactivate()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(outside, { force: true })
   }
 })
 

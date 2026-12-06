@@ -96,6 +96,37 @@ test('sanitizer drops comments and unknown tags but keeps their text', () => {
   assert.equal(sanitizeHtml('1 < 2'), '1 &lt; 2')
 })
 
+test('diff marks never land inside an attribute that holds a ">"', () => {
+  const html = changedHtml('<abbr title="a>b c d">word</abbr> one\n', '<abbr title="a>b X Y">word</abbr> two\n')
+  assert.equal(/<[a-z]+\s[^>]*<(del|ins)/.test(html), false)
+  assert.match(html, /title="a&gt;b /)
+  // The finished segment is already clean: sanitizing it again changes nothing.
+  assert.equal(sanitizeHtml(html, true), html)
+})
+
+test('sanitizer escapes > and & in kept attributes and drops foreign classes', () => {
+  assert.equal(sanitizeHtml('<abbr title="a>b & c &amp; d" class="mdd-del">x</abbr>'), '<abbr title="a&gt;b &amp; c &amp; d">x</abbr>')
+  assert.equal(sanitizeHtml('<b class="mdd-del evil">x</b>', true), '<b>x</b>')
+  assert.equal(sanitizeHtml('<b class="mdd-del">x</b>', true), '<b class="mdd-del">x</b>')
+})
+
+test('a table where every row changed keeps its cell-level marks', () => {
+  const table = (suffix: string) =>
+    ['|Name|Value|', '|-|-|', ...[1, 2, 3, 4, 5, 6].map((n) => `|Row${n}|number ${n}${suffix}|`)].join('\n') + '\n'
+  const html = changedHtml(table(''), table(' updated'))
+  assert.equal((html.match(/<table>/g) ?? []).length, 1)
+  assert.equal((html.match(/<tr class="mdd-row-changed">/g) ?? []).length, 6)
+  assert.equal((html.match(/<ins class="mdd-ins"> updated<\/ins>/g) ?? []).length, 6)
+  assert.equal(html.includes('mdd-removed'), false)
+})
+
+test('CRLF and LF line endings mixed in one file give no false changes', () => {
+  const lf = '# Title\n\nSome text.\n\n|A|B|\n|-|-|\n|1|2|\n'
+  const mixed = '# Title\r\n\r\nSome text.\n\r\n|A|B|\r\n|-|-|\n|1|2|\r\n'
+  assert.equal(richDiff(lf, mixed).every((s) => s.status === 'same'), true)
+  assert.equal(lineDiff(lf, mixed).added, 0)
+})
+
 test('line diff counts and groups changes into hunks', () => {
   const before = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')
   const after = before.replace('line 2', 'line two').replace('line 17', 'line seventeen')

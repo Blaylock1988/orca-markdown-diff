@@ -4,6 +4,7 @@ import '../protocol.ts'
 import type { FileResult, FilesResult, WorkspaceInfo } from '../protocol.ts'
 import type { Segment } from '../diff/rich-diff.ts'
 import { STYLES } from './styles.ts'
+import { escapeHtml as escape } from '../render/escape.ts'
 
 type View = 'rendered' | 'lines'
 type Scope = 'changes' | 'whole'
@@ -56,10 +57,6 @@ function message(text: string, isError = false): string {
   return `<div class="message${isError ? ' error' : ''}">${escape(text)}</div>`
 }
 
-function escape(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -99,13 +96,20 @@ async function loadFile(): Promise<void> {
   state.file = null
   state.fileError = null
   state.expandedGaps.clear()
-  if (!state.selected) return drawContent()
+  const requested = state.selected
+  if (!requested) return drawContent()
   content.innerHTML = message('Rendering…')
+  let file: FileResult | null = null
+  let fileError: string | null = null
   try {
-    state.file = await orca.plugin.request('mdiff.file', { path: state.selected }, { timeoutMs: 60_000 })
+    file = await orca.plugin.request('mdiff.file', { path: requested }, { timeoutMs: 60_000 })
   } catch (error) {
-    state.fileError = errorText(error)
+    fileError = errorText(error)
   }
+  // Another file was picked while this one rendered: that click draws its own answer.
+  if (state.selected !== requested) return
+  state.file = file
+  state.fileError = fileError
   drawContent()
 }
 
@@ -160,7 +164,8 @@ function drawContent(): void {
   }
   if (state.fileError) return void (content.innerHTML = message(state.fileError, true))
   if (!state.file) return
-  content.innerHTML = state.view === 'lines' ? linesHtml(state.file) : renderedHtml(state.file)
+  if (state.file.note) return void (content.innerHTML = message(state.file.note))
+  content.innerHTML =state.view === 'lines' ? linesHtml(state.file) : renderedHtml(state.file)
 }
 
 function renderedHtml(file: FileResult): string {
@@ -175,7 +180,11 @@ function renderedHtml(file: FileResult): string {
   const closeGap = (end: number) => {
     if (gapStart < 0) return
     const count = end - gapStart
-    html += `<button class="gap" data-gap="${gapStart}">Show ${count} unchanged section${count === 1 ? '' : 's'}</button>`
+    const sections = `${count} unchanged section${count === 1 ? '' : 's'}`
+    // A trimmed file has nothing to open: say what was left out instead of offering a button.
+    html += file.trimmed
+      ? `<div class="gap-note muted">${sections} left out</div>`
+      : `<button class="gap" data-gap="${gapStart}">Show ${sections}</button>`
     gapStart = -1
   }
   segments.forEach((segment: Segment, i) => {
